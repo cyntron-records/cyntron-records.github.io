@@ -28,6 +28,10 @@ All of it lives in Neon Postgres next to the existing tables. `migrate()` create
 
 The public site still renders from `src/data.ts`; the platform is the internal operations record, so publishing a release on the site stays a deliberate content edit.
 
+### Releases come from the tracker sheet
+
+The release calendar opens on **Tracker**, which reads the Google Sheets tracker (`TRACKER_SHEET_ID`, default the label's release sheet) live instead of copying it. The service account is used when it is configured; without it the sheet's public CSV export is used, so sharing the sheet as view-only is enough. `GET /api/platform/tracker` maps the sheet columns — A Release #, C Ticket ID, G Track Name, H Artist(s), J Demo link, K Status, L Approved By, P Label, R Release date, T Genre — and rows are matched to an imprint by the label name in column P. The view is read-only: edits belong in the sheet. **Desk** is the second view, holding the locally editable `label_releases` rows for drafts.
+
 ## Set up accounts (one time)
 
 1. **Neon:** create a project, then copy the pooled connection string (Dashboard > Connect). That is `DATABASE_URL`.

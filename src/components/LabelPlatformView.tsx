@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Building2, Inbox, Music, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, Building2, Inbox, Music, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
 import { api } from '../api';
 
 type Label = { id: string; slug: string; name: string; kind: string; tagline: string; accent: string };
@@ -9,6 +9,12 @@ type Release = {
   genre: string; status: string; releaseDate: string; isrc: string;
 };
 type Demo = { id: string; trackTitle: string; artistName: string; genre: string; status: string; labelId: string | null };
+type TrackerRelease = {
+  id: string; releaseNo: number | null; ticketId: string; title: string; artistName: string; artistCount: string;
+  link: string; status: string; approvedBy: string; label: string; explicit: string;
+  releaseDate: string; sortDate: string; coverArt: string; genre: string;
+};
+type Tracker = { configured: boolean; releases: TrackerRelease[]; sheetUrl: string };
 
 type Platform = { labels: Label[]; artists: RosterArtist[]; releases: Release[] };
 
@@ -31,6 +37,10 @@ export const LabelPlatformView: React.FC = () => {
   const [artists, setArtists] = useState<RosterArtist[]>([]);
   const [releases, setReleases] = useState<Release[]>([]);
   const [demos, setDemos] = useState<Demo[]>([]);
+  const [tracker, setTracker] = useState<Tracker>({ configured: false, releases: [], sheetUrl: '' });
+  const [trackerLoading, setTrackerLoading] = useState(true);
+  const [trackerError, setTrackerError] = useState('');
+  const [source, setSource] = useState<'tracker' | 'desk'>('tracker');
   const [scope, setScope] = useState<string>(ALL);
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('releases');
   const [form, setForm] = useState<'' | 'release' | 'artist'>('');
@@ -41,7 +51,7 @@ export const LabelPlatformView: React.FC = () => {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const load = async () => {
+  const load = async (includeTracker = true) => {
     try {
       const [platform, queue] = await Promise.all([
         api<Platform>('/api/platform'),
@@ -57,6 +67,15 @@ export const LabelPlatformView: React.FC = () => {
     } finally {
       setLoading(false);
     }
+    if (!includeTracker) return;
+    try {
+      setTracker(await api<Tracker>('/api/platform/tracker'));
+      setTrackerError('');
+    } catch (e: any) {
+      setTrackerError(e.message || 'Could not read the release tracker.');
+    } finally {
+      setTrackerLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -69,7 +88,7 @@ export const LabelPlatformView: React.FC = () => {
     setError('');
     try {
       await action();
-      await load();
+      await load(false);
       setNotice(message);
       return true;
     } catch (e: any) {
@@ -92,11 +111,33 @@ export const LabelPlatformView: React.FC = () => {
     };
   }, [scope, releases, artists, demos]);
 
+  const labelIdByName = useMemo(() => {
+    const map = new Map<string, string>();
+    labels.forEach((label) => map.set(label.name.trim().toLowerCase(), label.id));
+    return map;
+  }, [labels]);
+
+  // The tracker sheet only stores a label name, so rows are matched to a label by name.
+  const activeTracker = useMemo(() => {
+    if (scope === ALL) return tracker.releases;
+    return tracker.releases.filter((release) => labelIdByName.get(release.label.trim().toLowerCase()) === scope);
+  }, [tracker, scope, labelIdByName]);
+
   const upcoming = scoped.releases.filter(
     (release) => release.status !== 'Released' && release.status !== 'On hold' && release.releaseDate >= TODAY,
   ).length;
   const released = scoped.releases.filter((release) => release.status === 'Released').length;
   const pending = scoped.demos.filter((demo) => demo.status === 'Pending').length;
+
+  const trackedUpcoming = activeTracker.filter(
+    (release) =>
+      release.sortDate && release.sortDate >= TODAY && !['canceled', 'released'].includes(release.status.toLowerCase()),
+  ).length;
+  const trackedReleased = activeTracker.filter(
+    (release) => release.sortDate && (release.sortDate < TODAY || release.status.toLowerCase() === 'released'),
+  ).length;
+  const kpiUpcoming = source === 'tracker' ? trackedUpcoming : upcoming;
+  const kpiReleased = source === 'tracker' ? trackedReleased : released;
 
   const accentOf = (labelId: string | null) =>
     labels.find((label) => label.id === labelId)?.accent || 'var(--muted)';
@@ -230,11 +271,11 @@ export const LabelPlatformView: React.FC = () => {
             </div>
             <div className="kpi kpi--accent">
               <p className="kpi__label">Upcoming</p>
-              <p className="kpi__value">{upcoming}</p>
+              <p className="kpi__value">{kpiUpcoming}</p>
             </div>
             <div className="kpi kpi--ok">
               <p className="kpi__label">Released</p>
-              <p className="kpi__value">{released}</p>
+              <p className="kpi__value">{kpiReleased}</p>
             </div>
             <div className="kpi kpi--warn">
               <p className="kpi__label">Inbox to review</p>
@@ -261,12 +302,100 @@ export const LabelPlatformView: React.FC = () => {
                 <p className="ops-panel__title">
                   <Music aria-hidden="true" /> Release calendar
                 </p>
-                <button type="button" className="btn btn--accent" onClick={openRelease}>
-                  <Plus aria-hidden="true" /> New release
-                </button>
+                <div className="ops-panel__tools">
+                  <div className="filters" role="group" aria-label="Release source">
+                    <button
+                      type="button"
+                      onClick={() => setSource('tracker')}
+                      className={`filter${source === 'tracker' ? ' filter--active' : ''}`}
+                      aria-pressed={source === 'tracker'}
+                    >
+                      Tracker
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSource('desk')}
+                      className={`filter${source === 'desk' ? ' filter--active' : ''}`}
+                      aria-pressed={source === 'desk'}
+                    >
+                      Desk
+                    </button>
+                  </div>
+                  {source === 'tracker' && tracker.sheetUrl && (
+                    <a className="btn btn--ghost" href={tracker.sheetUrl} target="_blank" rel="noopener noreferrer">
+                      Open sheet
+                    </a>
+                  )}
+                  {source === 'desk' && (
+                    <button type="button" className="btn btn--accent" onClick={openRelease}>
+                      <Plus aria-hidden="true" /> New release
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="ops-panel__body">
-                {scoped.releases.length === 0 && <p className="ops-empty">No releases here yet. Add the first one.</p>}
+                {source === 'tracker' ? (
+                  <>
+                    {trackerLoading && <p className="ops-empty">Reading the release tracker…</p>}
+                    {!trackerLoading && trackerError && (
+                      <p className="notice notice--err" role="alert">
+                        <AlertCircle aria-hidden="true" /> <span>{trackerError}</span>
+                      </p>
+                    )}
+                    {!trackerLoading && !trackerError && !tracker.configured && (
+                      <p className="notice" role="status">
+                        <span>
+                          The tracker is not connected on this server yet. Set GOOGLE_SERVICE_ACCOUNT_JSON and TRACKER_SHEET_ID, and use the Desk view meanwhile.
+                        </span>
+                      </p>
+                    )}
+                    {!trackerLoading && !trackerError && tracker.configured && activeTracker.length === 0 && (
+                      <p className="ops-empty">No releases in the tracker for this imprint yet.</p>
+                    )}
+                    {!trackerLoading &&
+                      activeTracker.map((row) => {
+                        const rowLabelId = labelIdByName.get(row.label.trim().toLowerCase()) || null;
+                        const safeLink = /^https?:\/\//i.test(row.link) ? row.link : '';
+                        return (
+                          <div className="ops-row ops-row--sheet" key={row.id}>
+                            <span
+                              className="ops-art"
+                              style={{ background: rowLabelId ? accentOf(rowLabelId) : 'var(--line-strong)' }}
+                              aria-hidden="true"
+                            >
+                              {(row.title || row.artistName || '?').charAt(0).toUpperCase()}
+                            </span>
+                            <div className="ops-row__main">
+                              <p className="ops-row__title">{row.title || 'Untitled release'}</p>
+                              <p className="ops-row__meta">
+                                {[row.artistName, row.genre, row.status, row.releaseNo ? `#${row.releaseNo}` : '']
+                                  .filter(Boolean)
+                                  .join(' · ') || 'No details filled in yet'}
+                              </p>
+                            </div>
+                            <span className="ops-cell">{row.releaseDate || 'No date'}</span>
+                            <span className="chip">{row.label || 'No label'}</span>
+                            {safeLink ? (
+                              <a
+                                className="icon-btn ops-row__link"
+                                href={safeLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Open the track link for ${row.title || 'this release'}`}
+                                title="Open the track link"
+                              >
+                                <ArrowUpRight aria-hidden="true" />
+                              </a>
+                            ) : (
+                              <span aria-hidden="true" />
+                            )}
+                          </div>
+                        );
+                      })}
+                  </>
+                ) : (
+                  <>
+                    {scoped.releases.length === 0 && <p className="ops-empty">No local releases yet. Add the first one.</p>}
                 {scoped.releases.map((release) => (
                   <div className="ops-row" key={release.id}>
                     <span
@@ -410,6 +539,8 @@ export const LabelPlatformView: React.FC = () => {
                       </button>
                     </div>
                   </form>
+                )}
+                  </>
                 )}
               </div>
             </div>

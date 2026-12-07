@@ -505,6 +505,96 @@ async function main() {
     });
   }));
 
+  // Releases live in the label's Google Sheets tracker; the desk reads that sheet live.
+  // Column layout: A Release #, C Ticket ID, G Track Name, H Artist(s), J Demo link, K Status,
+  // L Approved By, P Label, Q Explicit, R Release date, S Cover art, T Genre.
+  const TRACKER_URL = TRACKER_SHEET_ID
+    ? 'https://docs.google.com/spreadsheets/d/' + TRACKER_SHEET_ID + '/edit'
+    : '';
+  const isoDay = (raw: string) => {
+    if (!raw) return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+    const parsed = Date.parse(raw.replace(/(\d+)(st|nd|rd|th)\b/gi, '$1'));
+    return Number.isNaN(parsed) ? '' : new Date(parsed).toISOString().slice(0, 10);
+  };
+  const trackerOut = (row: any[], index: number) => {
+    const cell = (i: number) => String(row[i] ?? '').trim();
+    const releaseNo = parseInt(cell(0), 10);
+    const releaseDate = cell(17);
+    return {
+      id: 'sheet-' + (cell(2) || cell(0) || index),
+      releaseNo: Number.isFinite(releaseNo) ? releaseNo : null,
+      ticketId: cell(2),
+      title: cell(6),
+      artistName: cell(7),
+      artistCount: cell(8),
+      link: cell(9),
+      status: cell(10),
+      approvedBy: cell(11),
+      label: cell(15),
+      explicit: cell(16),
+      releaseDate,
+      sortDate: isoDay(releaseDate),
+      coverArt: cell(18),
+      genre: cell(19),
+    };
+  };
+
+  // The service account is optional here: without it the sheet is read from its public CSV
+  // export, so a link-shared tracker still shows up in the desk.
+  function parseCsv(text: string): string[][] {
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let field = '';
+    let quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (quoted) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') { field += '"'; i++; } else quoted = false;
+        } else field += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === ',') { row.push(field); field = ''; }
+      else if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+      else if (ch !== '\r') field += ch;
+    }
+    if (field || row.length) { row.push(field); rows.push(row); }
+    return rows;
+  }
+
+  async function trackerValues(): Promise<string[][]> {
+    const width = 21; // columns A..U
+    if (sheetsEnabled()) {
+      const values: any[][] = (await sheetsApi('/values/' + A1('A2:U'))).values || [];
+      return values.map((row) => Array.from({ length: width }, (_, i) => String(row[i] ?? '')));
+    }
+    if (!TRACKER_SHEET_ID) throw Object.assign(new Error('TRACKER_SHEET_ID is not set on this server.'), { status: 503 });
+    const response = await fetch(
+      'https://docs.google.com/spreadsheets/d/' + TRACKER_SHEET_ID + '/export?format=csv&gid=0',
+      { redirect: 'follow' });
+    const text = await response.text();
+    if (!response.ok || /accounts\.google\.com|<html/i.test(text.slice(0, 400)))
+      throw Object.assign(
+        new Error('The tracker sheet is not publicly readable. Share it as view-only, or set the Google service account key on Render.'),
+        { status: 502 });
+    return parseCsv(text).slice(1).map((row) => Array.from({ length: width }, (_, i) => String(row[i] ?? '')));
+  }
+
+  app.get('/api/platform/tracker', requireAuth, requireAdmin, wrap(async (_req, res) => {
+    if (!TRACKER_SHEET_ID) return res.json({ configured: false, releases: [], sheetUrl: '' });
+    try {
+      const values = await trackerValues();
+      const releases = values
+        .map(trackerOut)
+        .filter((release) => release.title || release.artistName)
+        .sort((a, b) => (a.sortDate || '9999-99-99').localeCompare(b.sortDate || '9999-99-99'));
+      res.json({ configured: true, releases, sheetUrl: TRACKER_URL });
+    } catch (e: any) {
+      console.error('Tracker read failed:', e);
+      res.status(502).json({ error: 'Could not read the release tracker: ' + (e?.message || 'unknown error') });
+    }
+  }));
+
   app.patch('/api/platform/labels/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
     const b = req.body || {};
     const name = b.name === undefined ? null : str(b.name, 80);
