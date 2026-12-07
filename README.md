@@ -15,6 +15,19 @@ Artist photos go in `public/artists/` and are referenced from `data.ts`. The ori
 - **Database:** Neon Postgres. Tables `users` and `demos` are created automatically on first start.
 - **AI:** admins can run a Gemini review on any demo (`POST /api/demos/:id/ai-analyze`). It uses the Interactions API with `thinking_level: medium`.
 
+## Label management platform
+
+Admins get a **Label ops** tab (`#/manage`) for running Cyntron Records and its four imprints: BS Records, PMSBF Records, Apex Media and Prism Records.
+
+- **Imprint rail:** switch between the group view and a single label; every counter follows the selection.
+- **Release calendar:** add releases per imprint, move a release between labels, set the pipeline status (Planned, In production, Delivered, Scheduled, Released, On hold) and date.
+- **Roster:** add artists per imprint and move them between labels.
+- **Submissions:** route each demo from the public Demo Drop to the imprint that should handle it.
+
+All of it lives in Neon Postgres next to the existing tables. `migrate()` creates `labels`, `roster_artists` and `label_releases`, adds `demos.label_id`, and seeds the five labels plus the current public roster on first start — existing rows are never overwritten. Routes are admin-only: `GET /api/platform` and the `POST`/`PATCH`/`DELETE` endpoints under `/api/platform/artists`, `/api/platform/releases` and `/api/platform/labels/:id`. No new environment variables are needed on Render.
+
+The public site still renders from `src/data.ts`; the platform is the internal operations record, so publishing a release on the site stays a deliberate content edit.
+
 ## Set up accounts (one time)
 
 1. **Neon:** create a project, then copy the pooled connection string (Dashboard > Connect). That is `DATABASE_URL`.

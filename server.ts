@@ -58,7 +58,82 @@ async function migrate() {
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE TABLE IF NOT EXISTS labels (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      slug text NOT NULL UNIQUE,
+      name text NOT NULL,
+      kind text NOT NULL DEFAULT 'sublabel' CHECK (kind IN ('parent','sublabel')),
+      tagline text NOT NULL DEFAULT '',
+      accent text NOT NULL DEFAULT '#c9332c',
+      sort_order integer NOT NULL DEFAULT 0,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS roster_artists (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      label_id uuid NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+      name text NOT NULL,
+      genre text NOT NULL DEFAULT '',
+      country text NOT NULL DEFAULT '',
+      status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','prospect','on-hold')),
+      email text NOT NULL DEFAULT '',
+      notes text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS roster_artists_label ON roster_artists (label_id);
+    CREATE TABLE IF NOT EXISTS label_releases (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      label_id uuid NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+      artist_id uuid REFERENCES roster_artists(id) ON DELETE SET NULL,
+      title text NOT NULL,
+      artist_name text NOT NULL DEFAULT '',
+      genre text NOT NULL DEFAULT '',
+      status text NOT NULL DEFAULT 'Planned' CHECK (status IN ('Planned','In production','Delivered','Scheduled','Released','On hold')),
+      release_date text NOT NULL DEFAULT '',
+      isrc text NOT NULL DEFAULT '',
+      notes text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS label_releases_label ON label_releases (label_id);
+    ALTER TABLE demos ADD COLUMN IF NOT EXISTS label_id uuid REFERENCES labels(id) ON DELETE SET NULL;
+    INSERT INTO labels (slug, name, kind, tagline, accent, sort_order) VALUES
+      ('cyntron', 'Cyntron Records', 'parent', 'Free-to-use independent label', '#c9332c', 0),
+      ('bs', 'BS Records', 'sublabel', 'Imprint of Cyntron Records', '#2f6f8f', 1),
+      ('pmsbf', 'PMSBF Records', 'sublabel', 'Imprint of Cyntron Records', '#7a5aa8', 2),
+      ('apex', 'Apex Media', 'sublabel', 'Imprint of Cyntron Records', '#2c6a4d', 3),
+      ('prism', 'Prism Records', 'sublabel', 'Imprint of Cyntron Records', '#b0701f', 4)
+    ON CONFLICT (slug) DO NOTHING;
   `);
+
+  // First run only: open the desk with the label family and the current public roster already in place.
+  const parent = (await pool.query("SELECT id FROM labels WHERE slug = 'cyntron'")).rows[0];
+  if (!parent) return;
+  const rosterEmpty = !(await pool.query('SELECT 1 FROM roster_artists LIMIT 1')).rows.length;
+  if (rosterEmpty) {
+    const roster: [string, string, string][] = [
+      ['Softmap', 'Founder / producer', 'India'],
+      ['D4NTRIX', 'Brazilian phonk', 'Brazil'],
+      ['RIPPJXW', 'Brazilian phonk', 'United States'],
+      ['DJ Beomseo', 'DJ / producer', ''],
+      ['DJ Voxa', 'DJ / producer', ''],
+    ];
+    for (const [name, genre, country] of roster)
+      await pool.query(
+        'INSERT INTO roster_artists (label_id, name, genre, country) VALUES ($1,$2,$3,$4)', [parent.id, name, genre, country]);
+  }
+  const releasesEmpty = !(await pool.query('SELECT 1 FROM label_releases LIMIT 1')).rows.length;
+  if (releasesEmpty) {
+    const releases: [string, string, string, string][] = [
+      ['PERDIDO NO VAZIO', 'Softmap & D4NTRIX', 'Brazilian phonk', '2026-06-03'],
+      ['Latest release', 'RIPPJXW', 'Brazilian phonk', ''],
+      ['Featured album', 'DJ Beomseo & DJ Voxa', 'Electronic', ''],
+    ];
+    for (const [title, artistName, genre, releaseDate] of releases)
+      await pool.query(
+        `INSERT INTO label_releases (label_id, title, artist_name, genre, release_date, status)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [parent.id, title, artistName, genre, releaseDate, releaseDate ? 'Released' : 'Planned']);
+  }
 }
 
 const STATUSES = ['Pending', 'Reviewed', 'Shortlisted', 'Signed', 'Rejected'];
@@ -68,7 +143,7 @@ const isUrl = (v: string) => { try { return ['http:', 'https:'].includes(new URL
 const publicUser = (u: any) => ({ id: u.id, name: u.name, email: u.email, role: u.role });
 const demoOut = (d: any) => ({
   id: d.id, artistId: d.user_id, artistName: d.artist_name, trackTitle: d.track_title, genre: d.genre,
-  bio: d.bio, soundcloudUrl: d.track_url, audioUrl: d.track_url,
+  bio: d.bio, soundcloudUrl: d.track_url, audioUrl: d.track_url, labelId: d.label_id,
   status: d.status, rating: Number(d.rating), feedback: d.feedback, createdAt: d.created_at,
 });
 const signToken = (u: any) => jwt.sign({ sub: u.id, role: u.role }, JWT_SECRET!, { expiresIn: '7d' });
@@ -376,12 +451,15 @@ async function main() {
   }));
 
   app.patch('/api/demos/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
-    const { status, rating, feedback } = req.body;
+    const { status, rating, feedback, labelId } = req.body;
     if (status !== undefined && !STATUSES.includes(status)) return res.status(400).json({ error: 'Unknown status.' });
+    if (labelId !== undefined && labelId !== null && !isUuid(labelId)) return res.status(400).json({ error: 'Unknown label.' });
+    if (labelId && !(await labelExists(labelId))) return res.status(400).json({ error: 'That label does not exist.' });
     const { rows } = await pool.query(
-      `UPDATE demos SET status = COALESCE($2, status), rating = COALESCE($3, rating), feedback = COALESCE($4, feedback)
+      `UPDATE demos SET status = COALESCE($2, status), rating = COALESCE($3, rating), feedback = COALESCE($4, feedback),
+         label_id = CASE WHEN $6 THEN $5::uuid ELSE label_id END
        WHERE id = $1 RETURNING *`,
-      [req.params.id, status ?? null, rating === undefined ? null : Math.min(5, Math.max(0, Number(rating) || 0)), feedback === undefined ? null : str(feedback, 3000)]);
+      [req.params.id, status ?? null, rating === undefined ? null : Math.min(5, Math.max(0, Number(rating) || 0)), feedback === undefined ? null : str(feedback, 3000), labelId ?? null, labelId !== undefined]);
     if (!rows[0]) return res.status(404).json({ error: 'Demo not found.' });
     res.json(demoOut(rows[0]));
   }));
@@ -393,6 +471,141 @@ async function main() {
     const { rows } = await pool.query(
       'UPDATE demos SET rating = $2, status = $3, feedback = $4 WHERE id = $1 RETURNING *', [demo.id, r.score, r.status, r.feedback]);
     res.json(demoOut(rows[0]));
+  }));
+
+  // ---- Label management desk: parent label, four imprints, roster and release calendar ----
+  const ARTIST_STATUSES = ['active', 'prospect', 'on-hold'];
+  const RELEASE_STATUSES = ['Planned', 'In production', 'Delivered', 'Scheduled', 'Released', 'On hold'];
+  const isUuid = (v: unknown): v is string =>
+    typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+  const colour = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim().toLowerCase() : '');
+  const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : '');
+  const labelExists = async (id: string) => Boolean((await pool.query('SELECT 1 FROM labels WHERE id = $1', [id])).rows[0]);
+
+  const labelOut = (l: any) => ({ id: l.id, slug: l.slug, name: l.name, kind: l.kind, tagline: l.tagline, accent: l.accent, sortOrder: l.sort_order });
+  const artistOut = (a: any) => ({
+    id: a.id, labelId: a.label_id, name: a.name, genre: a.genre, country: a.country,
+    status: a.status, email: a.email, notes: a.notes, createdAt: a.created_at,
+  });
+  const releaseOut = (r: any) => ({
+    id: r.id, labelId: r.label_id, artistId: r.artist_id, title: r.title, artistName: r.artist_name, genre: r.genre,
+    status: r.status, releaseDate: r.release_date, isrc: r.isrc, notes: r.notes, createdAt: r.created_at,
+  });
+
+  app.get('/api/platform', requireAuth, requireAdmin, wrap(async (_req, res) => {
+    const [labels, artists, releases] = await Promise.all([
+      pool.query('SELECT * FROM labels ORDER BY sort_order, name'),
+      pool.query('SELECT * FROM roster_artists ORDER BY created_at'),
+      pool.query("SELECT * FROM label_releases ORDER BY (release_date = '') , release_date DESC, created_at DESC"),
+    ]);
+    res.json({
+      labels: labels.rows.map(labelOut),
+      artists: artists.rows.map(artistOut),
+      releases: releases.rows.map(releaseOut),
+    });
+  }));
+
+  app.patch('/api/platform/labels/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
+    const b = req.body || {};
+    const name = b.name === undefined ? null : str(b.name, 80);
+    const tagline = b.tagline === undefined ? null : str(b.tagline, 160);
+    const accent = b.accent === undefined ? null : colour(b.accent);
+    if (b.name !== undefined && !name) return res.status(400).json({ error: 'Give the label a name.' });
+    if (b.accent !== undefined && !accent) return res.status(400).json({ error: 'The accent must be a #rrggbb colour.' });
+    const { rows } = await pool.query(
+      `UPDATE labels SET name = COALESCE($2, name), tagline = COALESCE($3, tagline), accent = COALESCE($4, accent)
+       WHERE id = $1 RETURNING *`, [req.params.id, name, tagline, accent]);
+    if (!rows[0]) return res.status(404).json({ error: 'Label not found.' });
+    res.json(labelOut(rows[0]));
+  }));
+
+  app.post('/api/platform/artists', requireAuth, requireAdmin, wrap(async (req, res) => {
+    const b = req.body || {};
+    const name = str(b.name, 80);
+    if (!name) return res.status(400).json({ error: 'Enter the artist name.' });
+    if (!isUuid(b.labelId) || !(await labelExists(b.labelId))) return res.status(400).json({ error: 'Pick a label for this artist.' });
+    const status = ARTIST_STATUSES.includes(b.status) ? b.status : 'active';
+    const { rows } = await pool.query(
+      `INSERT INTO roster_artists (label_id, name, genre, country, status, email, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [b.labelId, name, str(b.genre, 60), str(b.country, 60), status, str(b.email, 160), str(b.notes, 1000)]);
+    res.json(artistOut(rows[0]));
+  }));
+
+  app.patch('/api/platform/artists/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
+    const cur = (await pool.query('SELECT * FROM roster_artists WHERE id = $1', [req.params.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Artist not found.' });
+    const b = req.body || {};
+    const name = b.name === undefined ? cur.name : str(b.name, 80);
+    const labelId = b.labelId === undefined ? cur.label_id : b.labelId;
+    const status = b.status === undefined ? cur.status : (ARTIST_STATUSES.includes(b.status) ? b.status : '');
+    if (!name) return res.status(400).json({ error: 'Enter the artist name.' });
+    if (!isUuid(labelId) || !(await labelExists(labelId))) return res.status(400).json({ error: 'Pick an existing label.' });
+    if (!status) return res.status(400).json({ error: 'Unknown roster status.' });
+    const { rows } = await pool.query(
+      `UPDATE roster_artists SET label_id = $2, name = $3, genre = $4, country = $5, status = $6, email = $7, notes = $8
+       WHERE id = $1 RETURNING *`,
+      [cur.id, labelId, name,
+        b.genre === undefined ? cur.genre : str(b.genre, 60),
+        b.country === undefined ? cur.country : str(b.country, 60),
+        status,
+        b.email === undefined ? cur.email : str(b.email, 160),
+        b.notes === undefined ? cur.notes : str(b.notes, 1000)]);
+    res.json(artistOut(rows[0]));
+  }));
+
+  app.delete('/api/platform/artists/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
+    const { rows } = await pool.query('DELETE FROM roster_artists WHERE id = $1 RETURNING id', [req.params.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Artist not found.' });
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/platform/releases', requireAuth, requireAdmin, wrap(async (req, res) => {
+    const b = req.body || {};
+    const title = str(b.title, 140);
+    if (!title) return res.status(400).json({ error: 'Enter the release title.' });
+    if (!isUuid(b.labelId) || !(await labelExists(b.labelId))) return res.status(400).json({ error: 'Pick a label for this release.' });
+    if (b.releaseDate && !day(b.releaseDate)) return res.status(400).json({ error: 'Use a release date like 2026-06-03.' });
+    const status = RELEASE_STATUSES.includes(b.status) ? b.status : 'Planned';
+    const artistId = isUuid(b.artistId) ? b.artistId : null;
+    const { rows } = await pool.query(
+      `INSERT INTO label_releases (label_id, artist_id, title, artist_name, genre, status, release_date, isrc, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [b.labelId, artistId, title, str(b.artistName, 160), str(b.genre, 60), status, day(b.releaseDate), str(b.isrc, 20), str(b.notes, 1000)]);
+    res.json(releaseOut(rows[0]));
+  }));
+
+  app.patch('/api/platform/releases/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
+    const cur = (await pool.query('SELECT * FROM label_releases WHERE id = $1', [req.params.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Release not found.' });
+    const b = req.body || {};
+    const title = b.title === undefined ? cur.title : str(b.title, 140);
+    const labelId = b.labelId === undefined ? cur.label_id : b.labelId;
+    const status = b.status === undefined ? cur.status : (RELEASE_STATUSES.includes(b.status) ? b.status : '');
+    if (!title) return res.status(400).json({ error: 'Enter the release title.' });
+    if (!isUuid(labelId) || !(await labelExists(labelId))) return res.status(400).json({ error: 'Pick an existing label.' });
+    if (!status) return res.status(400).json({ error: 'Unknown release status.' });
+    if (b.releaseDate && !day(b.releaseDate)) return res.status(400).json({ error: 'Use a release date like 2026-06-03.' });
+    const { rows } = await pool.query(
+      `UPDATE label_releases SET label_id = $2, artist_id = $3, title = $4, artist_name = $5, genre = $6,
+         status = $7, release_date = $8, isrc = $9, notes = $10, updated_at = now()
+       WHERE id = $1 RETURNING *`,
+      [cur.id, labelId,
+        b.artistId === undefined ? cur.artist_id : (isUuid(b.artistId) ? b.artistId : null),
+        title,
+        b.artistName === undefined ? cur.artist_name : str(b.artistName, 160),
+        b.genre === undefined ? cur.genre : str(b.genre, 60),
+        status,
+        b.releaseDate === undefined ? cur.release_date : day(b.releaseDate),
+        b.isrc === undefined ? cur.isrc : str(b.isrc, 20),
+        b.notes === undefined ? cur.notes : str(b.notes, 1000)]);
+    res.json(releaseOut(rows[0]));
+  }));
+
+  app.delete('/api/platform/releases/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
+    const { rows } = await pool.query('DELETE FROM label_releases WHERE id = $1 RETURNING id', [req.params.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Release not found.' });
+    res.json({ ok: true });
   }));
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

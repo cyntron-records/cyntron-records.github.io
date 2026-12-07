@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Disc, LogOut, Menu, Music, Radio, Shield, Upload, User as UserIcon, Users, X } from 'lucide-react';
+import { Building2, Disc, LogOut, Menu, Music, Radio, Shield, Upload, User as UserIcon, Users, X } from 'lucide-react';
 
 interface NavbarProps {
   currentTab: string;
@@ -22,7 +22,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user,
   const sentinel = useRef<HTMLDivElement>(null);
 
   const items = user?.role === 'admin'
-    ? [...NAV, { id: 'admin', label: 'A&R Admin', icon: Shield }]
+    ? [...NAV, { id: 'manage', label: 'Label ops', icon: Building2 }, { id: 'admin', label: 'A&R Admin', icon: Shield }]
     : NAV;
 
   useEffect(() => {

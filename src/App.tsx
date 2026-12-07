@@ -8,6 +8,7 @@ import { ArtistsView } from './components/ArtistsView';
 import { SoundLabView } from './components/SoundLabView';
 import { DemoDropView } from './components/DemoDropView';
 import { AdminDashboard } from './components/AdminDashboard';
+import { LabelPlatformView } from './components/LabelPlatformView';
 import { api } from './api';
 import { ARTISTS, RELEASES } from './data';
 
@@ -78,6 +79,7 @@ export default function App() {
         {tab === 'artists' && <ArtistsView artists={ARTISTS} selectedId={sub} />}
         {tab === 'soundlab' && <SoundLabView />}
         {tab === 'submit' && <DemoDropView user={user} onOpenAuth={() => setIsAuthModalOpen(true)} />}
+        {tab === 'manage' && user?.role === 'admin' && <LabelPlatformView />}
         {tab === 'admin' && user?.role === 'admin' && <AdminDashboard />}
       </main>
 
