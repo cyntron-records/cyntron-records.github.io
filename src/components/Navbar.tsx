@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Disc, Music, Users, Radio, Upload, Shield, LogOut, User as UserIcon, Menu, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Disc, LogOut, Menu, Music, Radio, Shield, Upload, User as UserIcon, Users, X } from 'lucide-react';
 
 interface NavbarProps {
   currentTab: string;
@@ -9,74 +9,118 @@ interface NavbarProps {
   onLogout: () => void;
 }
 
+const NAV = [
+  { id: 'releases', label: 'Releases', icon: Music },
+  { id: 'artists', label: 'Artists', icon: Users },
+  { id: 'soundlab', label: 'Sound Lab', icon: Radio },
+  { id: 'submit', label: 'Demo Drop', icon: Upload },
+];
+
 export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user, onOpenAuth, onLogout }) => {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const navItems = [
-    { id: 'releases', label: 'Releases', icon: Music },
-    { id: 'artists', label: 'Artists', icon: Users },
-    { id: 'soundlab', label: 'Sound Lab', icon: Radio },
-    { id: 'submit', label: 'Demo Drop', icon: Upload },
-  ];
+  const [open, setOpen] = useState(false);
+  const [stuck, setStuck] = useState(false);
+  const sentinel = useRef<HTMLDivElement>(null);
 
-  if (user?.role === 'admin') navItems.push({ id: 'admin', label: 'A&R Admin', icon: Shield });
+  const items = user?.role === 'admin'
+    ? [...NAV, { id: 'admin', label: 'A&R Admin', icon: Shield }]
+    : NAV;
 
-  const renderLinks = (mobile = false) => navItems.map((item) => {
-    const Icon = item.icon;
-    return (
-      <button
-        key={item.id}
-        onClick={() => {
-          setCurrentTab(item.id);
-          if (mobile) setMobileMenuOpen(false);
-        }}
-        className={`site-nav-link ${currentTab === item.id ? 'is-active' : ''}`}
-      >
-        {mobile && <Icon aria-hidden="true" />}
-        {item.label}
-      </button>
-    );
-  });
+  useEffect(() => {
+    const node = sentinel.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(([entry]) => setStuck(!entry.isIntersecting), { threshold: 0 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  const go = (id: string) => {
+    setCurrentTab(id);
+    setOpen(false);
+  };
 
   return (
-    <header className="site-header">
-      <div className="site-nav home-container">
-        <button onClick={() => setCurrentTab('home')} className="site-brand" aria-label="Cyntron Records home">
-          <img src="/logo.png" alt="" />
-          <span>CYNTRON<span className="site-brand-dot">.</span><small>RECORDS</small></span>
-        </button>
-
-        <nav className="site-nav-links" aria-label="Main navigation">{renderLinks()}</nav>
-
-        <div className="site-nav-actions">
-          {user ? (
-            <div className="site-user">
-              <span className="site-user-mark">{user.name?.[0]?.toUpperCase() || 'U'}</span>
-              <span className="site-user-name">{user.name}<small>{user.role}</small></span>
-              <button onClick={onLogout} title="Log out" aria-label="Log out" className="site-icon-button"><LogOut /></button>
-            </div>
-          ) : (
-            <button onClick={onOpenAuth} className="site-login"><UserIcon aria-hidden="true" /> Artist portal</button>
-          )}
-          <button
-            className="site-menu-button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={mobileMenuOpen}
-          >
-            {mobileMenuOpen ? <X /> : <Menu />}
+    <>
+      <div ref={sentinel} aria-hidden="true" className="nav-sentinel" />
+      <header className={`site-header${stuck ? ' is-stuck' : ''}`}>
+        <div className="wrap nav">
+          <button onClick={() => go('home')} className="brand" aria-label="Cyntron Records, home">
+            <img className="brand__mark" src="/logo.png" alt="" width="32" height="32" />
+            <span className="brand__word">
+              Cyntron<b>.</b>
+              <small className="brand__sub">RECORDS</small>
+            </span>
           </button>
-        </div>
-      </div>
 
-      {mobileMenuOpen && (
-        <div className="site-mobile-menu">
-          <button className={`site-nav-link ${currentTab === 'home' ? 'is-active' : ''}`} onClick={() => { setCurrentTab('home'); setMobileMenuOpen(false); }}>
-            <Disc aria-hidden="true" /> Home
-          </button>
-          {renderLinks(true)}
-          {!user && <button onClick={() => { onOpenAuth(); setMobileMenuOpen(false); }} className="site-login"><UserIcon aria-hidden="true" /> Artist portal</button>}
+          <nav className="nav__links" aria-label="Main">
+            {items.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => go(item.id)}
+                className={`nav-link${currentTab === item.id ? ' nav-link--active' : ''}`}
+                aria-current={currentTab === item.id ? 'page' : undefined}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="nav__actions">
+            {user ? (
+              <div className="user">
+                <span className="user__mark" aria-hidden="true">{user.name?.[0]?.toUpperCase() || 'U'}</span>
+                <span className="user__name">
+                  {user.name}
+                  <small>{user.role}</small>
+                </span>
+                <button onClick={onLogout} className="icon-btn" aria-label="Log out" title="Log out">
+                  <LogOut aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <button onClick={onOpenAuth} className="btn btn--ghost btn--login">
+                <UserIcon aria-hidden="true" /> Artist portal
+              </button>
+            )}
+
+            <button
+              className="icon-btn menu-btn"
+              onClick={() => setOpen((value) => !value)}
+              aria-label={open ? 'Close menu' : 'Open menu'}
+              aria-expanded={open}
+              aria-controls="site-menu"
+            >
+              {open ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
+            </button>
+          </div>
         </div>
-      )}
-    </header>
+
+        {open && (
+          <div className="nav-sheet" id="site-menu">
+            <button onClick={() => go('home')} className={`nav-link${currentTab === 'home' ? ' nav-link--active' : ''}`}>
+              <Disc aria-hidden="true" /> Home
+            </button>
+            {items.map(({ id, label, icon: Icon }) => (
+              <button key={id} onClick={() => go(id)} className={`nav-link${currentTab === id ? ' nav-link--active' : ''}`}>
+                <Icon aria-hidden="true" /> {label}
+              </button>
+            ))}
+            {!user && (
+              <button onClick={() => { setOpen(false); onOpenAuth(); }} className="btn btn--solid">
+                <UserIcon aria-hidden="true" /> Artist portal
+              </button>
+            )}
+          </div>
+        )}
+      </header>
+    </>
   );
 };

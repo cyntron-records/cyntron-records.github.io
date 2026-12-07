@@ -1,113 +1,145 @@
-import React, { useState } from 'react';
-import { Radio, Play, Pause, Sliders, Volume2, Sparkles, Disc } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Disc, Radio } from 'lucide-react';
+import { useReveal } from '../hooks/useReveal';
+
+const PADS = [
+  { id: 1, name: 'Cyber Arp', freq: 440 },
+  { id: 2, name: 'Sub Bass', freq: 110 },
+  { id: 3, name: 'Laser Lead', freq: 880 },
+  { id: 4, name: 'Industrial Kick', freq: 65 },
+  { id: 5, name: 'Neon Pad', freq: 523 },
+  { id: 6, name: 'Vocal Glitch', freq: 659 },
+];
+
+// Soft-clipping curve for the drive control.
+const driveCurve = (amount: number) => {
+  const samples = 1024;
+  const curve = new Float32Array(samples);
+  const k = (amount / 100) * 12;
+  for (let i = 0; i < samples; i += 1) {
+    const x = (i * 2) / samples - 1;
+    curve[i] = ((1 + k) * x) / (1 + k * Math.abs(x));
+  }
+  return curve;
+};
 
 export const SoundLabView: React.FC = () => {
+  const page = useReveal<HTMLDivElement>();
   const [activePad, setActivePad] = useState<number | null>(null);
-  const [filterFreq, setFilterFreq] = useState(1200);
-  const [distortion, setDistortion] = useState(30);
+  const [cutoff, setCutoff] = useState(1200);
+  const [drive, setDrive] = useState(30);
+  const context = useRef<AudioContext | null>(null);
+  const hitTimer = useRef(0);
 
-  const pads = [
-    { id: 1, name: 'Cyber Arp', freq: 440, color: 'from-[#ff1f4b] to-[#e60026]' },
-    { id: 2, name: 'Sub Bass', freq: 110, color: 'from-[#99001a] to-[#4a000d]' },
-    { id: 3, name: 'Laser Lead', freq: 880, color: 'from-[#ff3366] to-[#b30024]' },
-    { id: 4, name: 'Industrial Kick', freq: 65, color: 'from-[#e11d48] to-[#9f1239]' },
-    { id: 5, name: 'Neon Pad', freq: 523, color: 'from-[#f43f5e] to-[#be123c]' },
-    { id: 6, name: 'Vocal Glitch', freq: 659, color: 'from-[#fb7185] to-[#e11d48]' },
-  ];
+  useEffect(
+    () => () => {
+      window.clearTimeout(hitTimer.current);
+      void context.current?.close();
+      context.current = null;
+    },
+    [],
+  );
 
-  const playTone = (id: number, freq: number) => {
+  const play = (id: number, freq: number) => {
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+
+    if (!context.current) context.current = new Ctor();
+    const ctx = context.current;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const shaper = ctx.createWaveShaper();
+    const gain = ctx.createGain();
+
+    osc.type = id % 2 === 0 ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(cutoff, now);
+    filter.Q.setValueAtTime(4, now);
+
+    shaper.curve = driveCurve(drive);
+    shaper.oversample = '2x';
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.85);
+
+    osc.connect(shaper).connect(filter).connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.9);
+
     setActivePad(id);
-    try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      
-      osc.type = id % 2 === 0 ? 'sawtooth' : 'sine';
-      osc.frequency.setValueAtTime(freq + (filterFreq - 1200) * 0.1, audioCtx.currentTime);
-      
-      gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.8);
-      
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.8);
-    } catch (e) {
-      console.log('AudioContext error:', e);
-    }
-
-    setTimeout(() => setActivePad(null), 300);
+    window.clearTimeout(hitTimer.current);
+    hitTimer.current = window.setTimeout(() => setActivePad(null), 180);
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-12">
-      <div className="text-center max-w-2xl mx-auto space-y-4">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#ff1f4b]/10 border border-[#ff1f4b]/30 text-[#ff1f4b] text-xs font-orbitron tracking-wider">
-          <Sparkles className="w-3.5 h-3.5" />
-          CYNTRON ANALOG SOUND LAB v2.0
-        </div>
-        <h1 className="font-orbitron font-black text-3xl sm:text-5xl text-white">SYNTH & FREQUENCY LAB</h1>
-        <p className="text-sm text-gray-400">
-          Experiment with modular synth frequencies and sound design modules used by our resident producers.
+    <div ref={page} className="wrap">
+      <div className="page-head" style={{ textAlign: 'center' }}>
+        <p className="eyebrow eyebrow--plain" style={{ justifyContent: 'center' }}>
+          <Radio size={12} aria-hidden="true" /> Sound Lab
+        </p>
+        <h1 className="h1">Synth &amp; frequency lab</h1>
+        <p className="lede" style={{ marginInline: 'auto', textAlign: 'center' }}>
+          Poke at the same oscillator, filter and drive chain our resident producers reach for.
+          Six pads, one browser tab, no install.
         </p>
       </div>
 
-      {/* Synth Interface */}
-      <div className="max-w-4xl mx-auto bg-[#0b0507] border border-[#ff1f4b]/40 rounded-3xl p-6 sm:p-10 glow-red space-y-8">
-        {/* Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 bg-[#14080b] border border-white/10 p-6 rounded-2xl">
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs font-orbitron text-gray-300">
-              <span>Filter Cutoff Freq</span>
-              <span className="text-[#ff1f4b]">{filterFreq} Hz</span>
-            </div>
-            <input
-              type="range"
-              min={200}
-              max={4000}
-              value={filterFreq}
-              onChange={(e) => setFilterFreq(Number(e.target.value))}
-              className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#ff1f4b]"
-            />
+      <div className="section--tight lab">
+        <div className="lab__panel" data-reveal>
+          <div className="lab__controls">
+            <label className="slider">
+              <span className="slider__head">
+                Filter cutoff <b>{cutoff} Hz</b>
+              </span>
+              <input
+                className="range"
+                type="range"
+                min={200}
+                max={4000}
+                step={20}
+                value={cutoff}
+                onChange={(event) => setCutoff(Number(event.target.value))}
+              />
+            </label>
+            <label className="slider">
+              <span className="slider__head">
+                Drive / saturation <b>{drive}%</b>
+              </span>
+              <input
+                className="range"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={drive}
+                onChange={(event) => setDrive(Number(event.target.value))}
+              />
+            </label>
           </div>
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs font-orbitron text-gray-300">
-              <span>Drive / Saturation</span>
-              <span className="text-[#ff3366]">{distortion}%</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={distortion}
-              onChange={(e) => setDistortion(Number(e.target.value))}
-              className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#ff3366]"
-            />
+
+          <div className="pads">
+            {PADS.map((pad) => (
+              <button
+                key={pad.id}
+                onClick={() => play(pad.id, pad.freq)}
+                className={`pad${activePad === pad.id ? ' is-hit' : ''}`}
+              >
+                <Disc className="pad__icon" aria-hidden="true" />
+                <span className="pad__name">{pad.name}</span>
+                <span className="pad__freq">{pad.freq} Hz</span>
+              </button>
+            ))}
           </div>
-        </div>
 
-        {/* Pad Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-6">
-          {pads.map((pad) => (
-            <button
-              key={pad.id}
-              onClick={() => playTone(pad.id, pad.freq)}
-              className={`h-36 rounded-2xl bg-gradient-to-br ${pad.color} p-1 transition-all transform hover:scale-105 active:scale-95 ${
-                activePad === pad.id ? 'ring-4 ring-white glow-red scale-95' : 'opacity-90'
-              }`}
-            >
-              <div className="w-full h-full bg-[#080305]/95 rounded-[14px] flex flex-col items-center justify-center p-4 text-center">
-                <Disc className={`w-8 h-8 mb-2 ${activePad === pad.id ? 'text-white animate-spin' : 'text-[#ff1f4b]'}`} />
-                <span className="font-orbitron font-bold text-sm text-white">{pad.name}</span>
-                <span className="text-[10px] font-mono text-gray-400 mt-1">{pad.freq} Hz</span>
-              </div>
-            </button>
-          ))}
-        </div>
-
-        <div className="text-center pt-4 border-t border-white/10">
-          <p className="text-xs text-gray-400 font-mono">CLICK PADS TO TRIGGER SYNTH OSCILLATOR // WEB AUDIO API ACTIVE</p>
+          <p className="lab__note">
+            <Radio aria-hidden="true" /> Click a pad to trigger · Web Audio API
+          </p>
         </div>
       </div>
     </div>

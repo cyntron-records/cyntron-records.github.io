@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api } from '../api';
-import { X, Lock, Mail, User, Shield, Radio } from 'lucide-react';
+import { AlertCircle, Lock, Mail, Music2, User, X } from 'lucide-react';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -16,13 +16,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', onKey);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setError('');
     setLoading(true);
-
     try {
       const data = isRegister
         ? await api('/api/auth/register', { method: 'POST', body: { name, email, password } })
@@ -37,100 +52,114 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
     }
   };
 
+  const switchMode = () => {
+    setIsRegister((value) => !value);
+    setError('');
+  };
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-[#0b0507] border border-[#ff1f4b]/40 rounded-2xl w-full max-w-md p-6 sm:p-8 relative glow-red shadow-2xl">
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 text-gray-400 hover:text-white p-1"
-        >
-          <X className="w-6 h-6" />
+    <div
+      className="modal"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="modal__card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+        <button className="modal__close" onClick={onClose} aria-label="Close">
+          <X aria-hidden="true" />
         </button>
 
-        <div className="text-center mb-6">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#ff1f4b] to-[#99001a] mx-auto mb-3 p-0.5 glow-red flex items-center justify-center">
-            <Radio className="w-6 h-6 text-white" />
-          </div>
-          <h3 className="font-orbitron font-bold text-xl text-white">
-            {isRegister ? 'Artist Portal Registration' : 'Cyntron Neural Login'}
-          </h3>
-          <p className="text-xs text-gray-400 mt-1">
-            {isRegister ? 'Join our roster & submit your demo tracks' : 'Access your artist profile or A&R dashboard'}
-          </p>
-        </div>
+        <span className="modal__mark" aria-hidden="true">
+          <Music2 />
+        </span>
+        <h2 className="modal__title" id="auth-title">
+          {isRegister ? 'Join the roster' : 'Artist sign in'}
+        </h2>
+        <p className="modal__sub">
+          {isRegister
+            ? 'Create an account to submit demos and follow their status.'
+            : 'Access your submissions, releases and A&R notes.'}
+        </p>
 
         {error && (
-          <div className="mb-4 p-3 bg-[#ff1f4b]/10 border border-[#ff1f4b]/30 rounded-xl text-xs text-[#ff1f4b]">
-            {error}
+          <div className="notice notice--err" role="alert" style={{ marginTop: 16 }}>
+            <AlertCircle aria-hidden="true" /> <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="form" style={{ marginTop: 18 }}>
           {isRegister && (
-            <div>
-              <label className="block text-xs font-orbitron text-gray-300 uppercase mb-1">Artist / Producer Name</label>
-              <div className="relative">
-                <User className="absolute left-3 top-3 w-4 h-4 text-gray-500" />
+            <div className="field">
+              <label className="label">Artist / producer name</label>
+              <div style={{ position: 'relative' }}>
+                <User
+                  aria-hidden="true"
+                  style={{ position: 'absolute', left: 11, top: '50%', translate: '0 -50%', width: 14, height: 14, color: 'var(--muted)' }}
+                />
                 <input
                   type="text"
                   required
+                  autoFocus
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. CyberPulse"
-                  className="w-full bg-[#14080b] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#ff1f4b]"
+                  placeholder="e.g. Softmap"
+                  className="input"
+                  style={{ paddingLeft: 33 }}
                 />
               </div>
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-orbitron text-gray-300 uppercase mb-1">Email Address</label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-3 w-4 h-4 text-gray-500" />
+          <div className="field">
+            <label className="label">Email</label>
+            <div style={{ position: 'relative' }}>
+              <Mail
+                aria-hidden="true"
+                style={{ position: 'absolute', left: 11, top: '50%', translate: '0 -50%', width: 14, height: 14, color: 'var(--muted)' }}
+              />
               <input
                 type="email"
                 required
+                autoFocus={!isRegister}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@domain.com"
-                className="w-full bg-[#14080b] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#ff1f4b]"
+                className="input"
+                style={{ paddingLeft: 33 }}
               />
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-orbitron text-gray-300 uppercase mb-1">Password</label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-3 w-4 h-4 text-gray-500" />
+          <div className="field">
+            <label className="label">Password</label>
+            <div style={{ position: 'relative' }}>
+              <Lock
+                aria-hidden="true"
+                style={{ position: 'absolute', left: 11, top: '50%', translate: '0 -50%', width: 14, height: 14, color: 'var(--muted)' }}
+              />
               <input
                 type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full bg-[#14080b] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#ff1f4b]"
+                className="input"
+                style={{ paddingLeft: 33 }}
               />
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-[#ff1f4b] to-[#99001a] text-white font-orbitron text-xs font-bold uppercase tracking-wider hover:opacity-90 transition-all glow-red disabled:opacity-50 mt-2"
-          >
-            {loading ? 'Authenticating...' : isRegister ? 'Register Artist Account' : 'Authenticate Session'}
+          <button type="submit" disabled={loading} className="btn btn--accent btn--block">
+            {loading ? 'One moment…' : isRegister ? 'Create artist account' : 'Sign in'}
           </button>
         </form>
 
-        <div className="mt-6 text-center">
-          <button
-            type="button"
-            onClick={() => setIsRegister(!isRegister)}
-            className="text-xs text-gray-400 hover:text-[#ff1f4b] transition-colors"
-          >
-            {isRegister ? 'Already have an account? Sign in' : "Don't have an artist account? Register now"}
+        <p className="modal__switch">
+          {isRegister ? 'Already have an account?' : 'No artist account yet?'}{' '}
+          <button type="button" onClick={switchMode}>
+            {isRegister ? 'Sign in' : 'Register'}
           </button>
-        </div>
+        </p>
       </div>
     </div>
   );

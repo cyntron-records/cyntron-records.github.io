@@ -57,7 +57,7 @@ export const ARTISTS: Artist[] = [
     genre: 'Brazilian phonk',
     origin: 'Brazil',
     bio: 'Brazilian phonk producer. Released PERDIDO NO VAZIO with Softmap on June 3, 2026.',
-    image: 'artists/d4ntrix.png',
+    image: 'artists/d4ntrix.webp',
     spotifyArtistId: '0HaSpzTBr5gjAHZQmbgBvg',
     links: [
       { label: 'Spotify', url: 'https://open.spotify.com/intl-pt/artist/0HaSpzTBr5gjAHZQmbgBvg' },

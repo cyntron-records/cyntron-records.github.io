@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { AuthModal } from './components/AuthModal';
@@ -61,10 +61,9 @@ export default function App() {
   const { tab, sub } = route;
 
   return (
-    <div className="site-shell min-h-screen flex flex-col">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:bg-white focus:text-black focus:px-3 focus:py-2 focus:rounded">
-        Skip to content
-      </a>
+    <div className="site-shell">
+      <a href="#main" className="skip-link">Skip to content</a>
+
       <Navbar
         currentTab={tab}
         setCurrentTab={setCurrentTab}
@@ -73,7 +72,7 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      <main id="main" className="flex-grow pb-16">
+      <main id="main">
         {tab === 'home' && <HomeView setCurrentTab={setCurrentTab} releases={RELEASES} artists={ARTISTS} />}
         {tab === 'releases' && <ReleasesView releases={RELEASES} />}
         {tab === 'artists' && <ArtistsView artists={ARTISTS} selectedId={sub} />}

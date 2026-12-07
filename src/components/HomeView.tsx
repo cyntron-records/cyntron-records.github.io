@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Upload } from 'lucide-react';
-import { Artist, Release, LABEL, spotifyEmbed } from '../data';
+import { ArrowRight, ArrowUpRight, Upload } from 'lucide-react';
+import { Artist, Release, LABEL } from '../data';
+import { CoverArt, SpotifyPlayer } from './CoverArt';
+import { useReveal } from '../hooks/useReveal';
 
 interface HomeViewProps {
   setCurrentTab: (tab: string) => void;
@@ -8,196 +10,314 @@ interface HomeViewProps {
   artists: Artist[];
 }
 
-const handleTilt = (event: React.PointerEvent<HTMLElement>) => {
-  if (event.pointerType === 'touch' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-  const bounds = event.currentTarget.getBoundingClientRect();
-  const pointerX = (event.clientX - bounds.left) / bounds.width;
-  const pointerY = (event.clientY - bounds.top) / bounds.height;
-  const intensity = event.currentTarget.classList.contains('home-feature-art') ? 8 : 3;
-
-  event.currentTarget.style.setProperty('--tilt-x', `${(0.5 - pointerY) * intensity}deg`);
-  event.currentTarget.style.setProperty('--tilt-y', `${(pointerX - 0.5) * intensity}deg`);
-  event.currentTarget.style.setProperty('--pointer-x', `${pointerX * 100}%`);
-  event.currentTarget.style.setProperty('--pointer-y', `${pointerY * 100}%`);
-};
-
-const resetTilt = (event: React.PointerEvent<HTMLElement>) => {
-  event.currentTarget.style.setProperty('--tilt-x', '0deg');
-  event.currentTarget.style.setProperty('--tilt-y', '0deg');
+const splitStat = (value: string) => {
+  const match = value.match(/^(\d+)(.*)$/);
+  return match ? { count: Number(match[1]), suffix: match[2] } : null;
 };
 
 export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, artists }) => {
-  const homeRef = useRef<HTMLDivElement>(null);
-  const [pixelTiles] = useState(() => Array.from({ length: 448 }, (_, index) => {
-    const row = Math.floor(index / 56);
-    return {
-      active: Math.random() > 0.3,
-      opacity: (0.32 + Math.random() * 0.48).toFixed(2),
-      delay: ((7 - row) * 0.06 + Math.random() * 0.85).toFixed(2),
-      tone: `${Math.min(100, Math.max(0, Math.round((row / 7) * 100 + (Math.random() - 0.5) * 34)))}%`,
-    };
-  }));
+  const page = useReveal<HTMLDivElement>();
+  const [activeId, setActiveId] = useState(releases[0]?.id ?? '');
+  const active = releases.find((release) => release.id === activeId) ?? releases[0];
+  const featured = artists.find((artist) => artist.image) ?? artists[0];
+  const statsRef = useRef<HTMLDivElement>(null);
+  const tiltFrame = useRef(0);
 
+  // Count the headline numbers up once, when they first come into view.
   useEffect(() => {
-    const page = homeRef.current;
-    if (!page || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const root = statsRef.current;
+    if (!root) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-    const targets = page.querySelectorAll<HTMLElement>('[data-reveal]');
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
+    const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-count]'));
+    const targets = nodes.map((node) => Number(node.dataset.count));
+    let raf = 0;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
         if (!entry.isIntersecting) return;
-        entry.target.classList.add('is-visible');
-        observer.unobserve(entry.target);
-      });
-    }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+        observer.disconnect();
+        const start = performance.now();
+        const step = (now: number) => {
+          const progress = Math.min(1, (now - start) / 850);
+          const eased = 1 - Math.pow(1 - progress, 3);
+          nodes.forEach((node, index) => {
+            node.textContent = `${Math.round(targets[index] * eased)}${node.dataset.suffix ?? ''}`;
+          });
+          if (progress < 1) raf = requestAnimationFrame(step);
+        };
+        raf = requestAnimationFrame(step);
+      },
+      { threshold: 0.4 },
+    );
 
-    page.classList.add('motion-ready');
-    targets.forEach((target) => observer.observe(target));
-    return () => observer.disconnect();
+    observer.observe(root);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(raf);
+    };
   }, []);
 
+  useEffect(() => () => cancelAnimationFrame(tiltFrame.current), []);
+
+  // Pointer tilt, throttled to one frame and skipped for touch / reduced motion.
+  const handleTilt = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse') return;
+    const element = event.currentTarget;
+    const { clientX, clientY } = event;
+    cancelAnimationFrame(tiltFrame.current);
+    tiltFrame.current = requestAnimationFrame(() => {
+      const bounds = element.getBoundingClientRect();
+      const x = (clientX - bounds.left) / bounds.width;
+      const y = (clientY - bounds.top) / bounds.height;
+      element.style.setProperty('--tilt-x', `${(0.5 - y) * 5}deg`);
+      element.style.setProperty('--tilt-y', `${(x - 0.5) * 5}deg`);
+      element.style.setProperty('--px', `${x * 100}%`);
+      element.style.setProperty('--py', `${y * 100}%`);
+    });
+  };
+
+  const resetTilt = (event: React.PointerEvent<HTMLElement>) => {
+    cancelAnimationFrame(tiltFrame.current);
+    event.currentTarget.style.setProperty('--tilt-x', '0deg');
+    event.currentTarget.style.setProperty('--tilt-y', '0deg');
+  };
+
+  const ticker = [...artists.map((artist) => artist.name), 'Open worldwide', 'Free to use', 'Independent'];
+
   return (
-  <div className="home-page" ref={homeRef}>
-    <section className="home-hero">
-      <div className="home-container home-hero-grid">
-        <div className="home-copy" data-reveal="left">
-          <p className="home-eyebrow"><span /> Independent label · Open worldwide</p>
-          <h1 className="home-title">Cyntron<br /><span>Records</span></h1>
-          <p className="home-lede">Independent sound. A wider stage.</p>
-          <p className="home-description">{LABEL.about} Free to use, open to artists everywhere.</p>
-          <div className="home-actions">
-            <button onClick={() => setCurrentTab('submit')} className="home-button home-button--red">
-              <Upload aria-hidden="true" /> Submit a demo
-            </button>
-            <button onClick={() => setCurrentTab('releases')} className="home-button home-button--text">
-              Explore releases <ArrowRight aria-hidden="true" />
-            </button>
-          </div>
-          <a className="home-scroll" href="#latest-releases"><ArrowDownRight aria-hidden="true" /> Scroll to explore</a>
-        </div>
-
-        <div className="home-feature-art" data-reveal="right" onPointerMove={handleTilt} onPointerLeave={resetTilt}>
-          <div className="home-feature-art__backdrop" />
-          <img src="/artists/d4ntrix.png" alt="D4NTRIX artist artwork" />
-          <div className="home-art-index">CYNTRON<br />ROSTER / 01</div>
-          <div className="home-art-caption">
-            <span>On the roster</span>
-            <strong>D4NTRIX</strong>
-            <span>Brazilian phonk · Brazil</span>
-          </div>
-          <span className="home-art-mark" aria-hidden="true">CR—01</span>
-        </div>
-      </div>
-
-      <div className="home-container home-stats" aria-label="Label highlights">
-        {LABEL.stats.map((stat, index) => (
-          <div className="home-stat" data-reveal key={stat.label}>
-            <span className="home-stat-index">0{index + 1}</span>
-            <strong>{stat.value}</strong>
-            <span>{stat.label}</span>
-          </div>
-        ))}
-        <div className="home-stat home-stat--note" data-reveal>
-          <span className="home-stat-index">04</span>
-          <strong>Worldwide</strong>
-          <span>Independent by nature</span>
-        </div>
-      </div>
-    </section>
-
-    <section className="home-section home-releases" id="latest-releases">
-      <div className="home-container">
-        <div className="home-section-heading" data-reveal>
+    <div ref={page}>
+      <section className="hero">
+        <div className="wrap hero__grid">
           <div>
-            <p className="home-eyebrow"><span /> The catalog</p>
-            <h2>Out in the world<span>.</span></h2>
+            <p className="eyebrow">Independent label · Open worldwide</p>
+            <h1 className="hero__title">
+              <span className="hero-line"><span>Cyntron</span></span>
+              <span className="hero-line"><span><em>Records</em></span></span>
+            </h1>
+            <p className="hero__lede">Independent sound. A wider stage.</p>
+            <p className="hero__desc">
+              {LABEL.about} Free to use, open to artists everywhere.
+            </p>
+            <div className="hero__actions">
+              <button onClick={() => setCurrentTab('submit')} className="btn btn--accent">
+                <Upload aria-hidden="true" /> Submit a demo
+              </button>
+              <button onClick={() => setCurrentTab('releases')} className="btn btn--text">
+                Explore releases <ArrowRight aria-hidden="true" />
+              </button>
+            </div>
+            <div className="hero__meta">
+              <span>{artists.length} artists on the roster</span>
+              <span>{releases.length} releases out now</span>
+            </div>
           </div>
-          <button onClick={() => setCurrentTab('releases')} className="home-inline-link">
-            All releases <ArrowUpRight aria-hidden="true" />
-          </button>
-        </div>
 
-        <div className="home-release-grid">
-          {releases.map((release, index) => (
-            <article className="home-release" data-reveal key={release.id} onPointerMove={handleTilt} onPointerLeave={resetTilt}>
-              <div className="home-release-meta">
-                <span>0{index + 1} / Release</span>
-                <span>{release.genre}</span>
+          {featured && (
+            <div className="feature" onPointerMove={handleTilt} onPointerLeave={resetTilt}>
+              <div className="feature__frame">
+                <img
+                  className="feature__img"
+                  src={`/${featured.image}`}
+                  alt={`${featured.name} artwork`}
+                  width="606"
+                  height="609"
+                  decoding="async"
+                  fetchPriority="high"
+                />
+                <span className="feature__sheen" aria-hidden="true" />
+                <div className="feature__tag">On the roster</div>
+                <div className="feature__caption">
+                  <small>{featured.genre}{featured.origin ? ` · ${featured.origin}` : ''}</small>
+                  <strong>{featured.name}</strong>
+                </div>
               </div>
-              <h3>{release.title}</h3>
-              <p>{release.artist}{release.releaseDate ? ` · ${new Date(`${release.releaseDate}T00:00`).getFullYear()}` : ''}</p>
-              <iframe
-                src={spotifyEmbed('album', release.spotifyAlbumId)}
-                width="100%"
-                height="352"
-                frameBorder="0"
-                allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                loading="lazy"
-                title={`Spotify player for ${release.title}`}
-              />
-            </article>
-          ))}
+              <span className="feature__note">CR—01</span>
+            </div>
+          )}
         </div>
-      </div>
-    </section>
 
-    <section className="home-section home-roster">
-      <div className="home-container">
-        <div className="home-section-heading" data-reveal>
-          <div>
-            <p className="home-eyebrow"><span /> The people behind the sound</p>
-            <h2>Meet the roster<span>.</span></h2>
+        <div className="wrap">
+          <div className="ticker" aria-hidden="true">
+            <div className="ticker__track">
+              {[...ticker, ...ticker].map((item, index) => (
+                <span className="ticker__item" key={`${item}-${index}`}>{item}</span>
+              ))}
+            </div>
           </div>
-          <button onClick={() => setCurrentTab('artists')} className="home-inline-link">
-            All artists <ArrowUpRight aria-hidden="true" />
-          </button>
-        </div>
 
-        <div className="home-artist-list">
-          {artists.slice(0, 6).map((artist, index) => (
-            <a className="home-artist" data-reveal href={`#/artists/${artist.id}`} key={artist.id}>
-              <span className="home-artist-index">0{index + 1}</span>
-              {artist.image ? (
-                <img src={`/${artist.image}`} alt="" />
-              ) : (
-                <span className="home-artist-initials" aria-hidden="true">{artist.name.replace(/^DJ /i, '').slice(0, 2)}</span>
-              )}
-              <span className="home-artist-name">{artist.name}</span>
-              <span className="home-artist-genre">{artist.genre}{artist.origin ? ` · ${artist.origin}` : ''}</span>
-              <ArrowUpRight className="home-artist-arrow" aria-hidden="true" />
-            </a>
-          ))}
+          <div className="stats" ref={statsRef} aria-label="Label highlights">
+            {LABEL.stats.map((stat, index) => {
+              const parsed = splitStat(stat.value);
+              return (
+                <div className="stat" data-reveal style={{ '--i': index } as React.CSSProperties} key={stat.label}>
+                  <span className="stat__idx" aria-hidden="true">0{index + 1}</span>
+                  <strong
+                    className="stat__num"
+                    {...(parsed ? { 'data-count': parsed.count, 'data-suffix': parsed.suffix } : {})}
+                  >
+                    {stat.value}
+                  </strong>
+                  <span className="stat__label">{stat.label}</span>
+                </div>
+              );
+            })}
+            <div className="stat" data-reveal style={{ '--i': 3 } as React.CSSProperties}>
+              <span className="stat__idx" aria-hidden="true">04</span>
+              <strong className="stat__num">Worldwide</strong>
+              <span className="stat__label">Independent by nature</span>
+            </div>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section className="home-submit">
-      <div className="home-container home-submit-content" data-reveal>
-        <div>
-          <p className="home-eyebrow"><span /> A&R submissions</p>
-          <h2>Make something<br />we should hear.</h2>
+      <section className="section" id="latest-releases">
+        <div className="wrap">
+          <div className="section-head" data-reveal>
+            <div>
+              <p className="eyebrow">The catalog</p>
+              <h2 className="h2">Out in the world<em>.</em></h2>
+            </div>
+            <button onClick={() => setCurrentTab('releases')} className="btn btn--text">
+              All releases <ArrowUpRight aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="catalog">
+            <div className="catalog__list" data-reveal>
+              {releases.map((release, index) => {
+                const isActive = release.id === active?.id;
+                return (
+                  <button
+                    key={release.id}
+                    onClick={() => setActiveId(release.id)}
+                    className={`rel-row${isActive ? ' rel-row--active' : ''}`}
+                    aria-pressed={isActive}
+                  >
+                    <span className="rel-row__idx">0{index + 1}</span>
+                    <span className="rel-row__thumb">
+                      <CoverArt seed={release.id} title={release.title} compact />
+                    </span>
+                    <span style={{ minWidth: 0 }}>
+                      <span className="rel-row__title" style={{ display: 'block' }}>{release.title}</span>
+                      <span className="rel-row__meta" style={{ display: 'block' }}>{release.artist}</span>
+                    </span>
+                    <span className="rel-row__dot" aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+
+            {active && (
+              <aside className="catalog__panel" data-reveal style={{ '--i': 1 } as React.CSSProperties} aria-live="polite">
+                <CoverArt
+                  key={active.id}
+                  seed={active.id}
+                  title={active.title}
+                  meta={active.genre}
+                  className="cover--panel"
+                />
+                <div className="catalog__panel-body">
+                  <h3 className="catalog__panel-title">{active.title}</h3>
+                  <p className="catalog__panel-meta">
+                    {active.artist}
+                    {active.releaseDate ? ` · ${new Date(`${active.releaseDate}T00:00`).getFullYear()}` : ''}
+                  </p>
+                  <div className="player">
+                    <SpotifyPlayer key={active.id} kind="album" id={active.spotifyAlbumId} title={active.title} />
+                  </div>
+                  <div className="catalog__panel-foot">
+                    <span className="tag">{active.genre}</span>
+                    <a href={`https://open.spotify.com/album/${active.spotifyAlbumId}`} target="_blank" rel="noopener noreferrer">
+                      Open in Spotify
+                    </a>
+                  </div>
+                </div>
+              </aside>
+            )}
+          </div>
         </div>
-        <div className="home-submit-aside">
-          <p>Send your unreleased track to our A&R team. We’re open to new sounds and artists from anywhere.</p>
-          <button onClick={() => setCurrentTab('submit')} className="home-button home-button--white">
-            Submit your demo <ArrowRight aria-hidden="true" />
-          </button>
+      </section>
+
+      <section className="section section--tint">
+        <div className="wrap">
+          <div className="section-head" data-reveal>
+            <div>
+              <p className="eyebrow">The people behind the sound</p>
+              <h2 className="h2">Meet the roster<em>.</em></h2>
+            </div>
+            <button onClick={() => setCurrentTab('artists')} className="btn btn--text">
+              All artists <ArrowUpRight aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="roster">
+            {artists.slice(0, 6).map((artist, index) => (
+              <a
+                className="roster__row"
+                href={`#/artists/${artist.id}`}
+                key={artist.id}
+                data-reveal
+                style={{ '--i': index } as React.CSSProperties}
+              >
+                <span className="roster__idx" aria-hidden="true">0{index + 1}</span>
+                <span className="roster__thumb">
+                  {artist.image ? (
+                    <img src={`/${artist.image}`} alt="" width="92" height="92" loading="lazy" decoding="async" />
+                  ) : (
+                    artist.name.replace(/^DJ /i, '').slice(0, 2).toUpperCase()
+                  )}
+                </span>
+                <span className="roster__name">{artist.name}</span>
+                <span className="roster__meta">
+                  {artist.genre}{artist.origin ? ` · ${artist.origin}` : ''}
+                </span>
+                <ArrowUpRight className="roster__arrow" aria-hidden="true" />
+              </a>
+            ))}
+          </div>
         </div>
-      </div>
-      <span className="home-submit-number" aria-hidden="true">CR</span>
-    </section>
-    <div className="pixel-fade" aria-hidden="true">
-      <div className="pixel-fade__grid">
-        {pixelTiles.map((tile, index) => (
-          <span
-            className={tile.active ? 'pixel-fade__tile is-active' : 'pixel-fade__tile'}
-            key={index}
-            style={{ '--pixel-opacity': tile.opacity, '--pixel-delay': `${tile.delay}s`, '--pixel-tone': tile.tone } as React.CSSProperties}
-          />
-        ))}
-      </div>
+      </section>
+
+      <section className="section">
+        <div className="wrap">
+          <div className="section-head" data-reveal>
+            <div>
+              <p className="eyebrow">What we do</p>
+              <h2 className="h2">Release work, done properly<em>.</em></h2>
+            </div>
+          </div>
+
+          <div className="services">
+            {LABEL.services.map((service, index) => (
+              <div className="service" key={service.title} data-reveal style={{ '--i': index } as React.CSSProperties}>
+                <span className="service__idx">0{index + 1}</span>
+                <h3 className="service__title">{service.title}</h3>
+                <p className="service__text">{service.text}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="cta">
+        <span className="cta__word" aria-hidden="true">CR</span>
+        <div className="wrap cta__inner" data-reveal>
+          <div>
+            <p className="eyebrow">A&amp;R submissions</p>
+            <h2 className="cta__title">Make something<br />we should hear.</h2>
+          </div>
+          <div className="cta__aside">
+            <p>
+              Send your unreleased track to our A&amp;R team. We’re open to new sounds and artists from
+              anywhere in the world.
+            </p>
+            <button onClick={() => setCurrentTab('submit')} className="btn btn--light">
+              Submit your demo <ArrowRight aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
-  </div>
   );
 };
