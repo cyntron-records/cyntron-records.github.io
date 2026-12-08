@@ -28,6 +28,8 @@ const TABS = [
 const RELEASE_STATUSES = ['Planned', 'In production', 'Delivered', 'Scheduled', 'Released', 'On hold'];
 const ROSTER_STATUSES = ['active', 'prospect', 'on-hold'];
 const TODAY = new Date().toISOString().slice(0, 10);
+/** Sheet label names are free text ("BS Records", "B.S. Records "), so compare them loosely. */
+const normName = (value: string) => (value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 const emptyRelease = { labelId: '', title: '', artistId: '', artistName: '', genre: '', releaseDate: '', status: 'Planned' };
 const emptyArtist = { labelId: '', name: '', genre: '', country: '', email: '', status: 'active' };
@@ -113,14 +115,14 @@ export const LabelPlatformView: React.FC = () => {
 
   const labelIdByName = useMemo(() => {
     const map = new Map<string, string>();
-    labels.forEach((label) => map.set(label.name.trim().toLowerCase(), label.id));
+    labels.forEach((label) => map.set(normName(label.name), label.id));
     return map;
   }, [labels]);
 
   // The tracker sheet only stores a label name, so rows are matched to a label by name.
   const activeTracker = useMemo(() => {
     if (scope === ALL) return tracker.releases;
-    return tracker.releases.filter((release) => labelIdByName.get(release.label.trim().toLowerCase()) === scope);
+    return tracker.releases.filter((release) => labelIdByName.get(normName(release.label)) === scope);
   }, [tracker, scope, labelIdByName]);
 
   const upcoming = scoped.releases.filter(
@@ -128,6 +130,25 @@ export const LabelPlatformView: React.FC = () => {
   ).length;
   const released = scoped.releases.filter((release) => release.status === 'Released').length;
   const pending = scoped.demos.filter((demo) => demo.status === 'Pending').length;
+
+  /** Imprint badges count whatever the current view shows, so they follow the sheet. */
+  const countFor = (labelId: string | null) => {
+    const match = (id: string | null) => labelId === null || id === labelId;
+    if (tab === 'roster') return artists.filter((artist) => match(artist.labelId)).length;
+    if (tab === 'inbox') return demos.filter((demo) => match(demo.labelId)).length;
+    if (source === 'tracker') {
+      if (labelId === null) return tracker.releases.length;
+      return tracker.releases.filter((release) => labelIdByName.get(normName(release.label)) === labelId).length;
+    }
+    return releases.filter((release) => match(release.labelId)).length;
+  };
+
+  const headline =
+    tab === 'roster'
+      ? { label: 'Roster', value: scoped.artists.length }
+      : tab === 'inbox'
+        ? { label: 'Submissions', value: scoped.demos.length }
+        : { label: 'Releases', value: source === 'tracker' ? activeTracker.length : scoped.releases.length };
 
   const trackedUpcoming = activeTracker.filter(
     (release) =>
@@ -218,7 +239,7 @@ export const LabelPlatformView: React.FC = () => {
               All imprints
               <small className="ops-tab__kind">Group view</small>
             </span>
-            <span className="ops-tab__count">{artists.length}</span>
+            <span className="ops-tab__count">{countFor(null)}</span>
           </button>
           {labels.map((label) => (
             <button
@@ -233,7 +254,7 @@ export const LabelPlatformView: React.FC = () => {
                 {label.name}
                 <small className="ops-tab__kind">{label.kind === 'parent' ? 'Parent label' : 'Sublabel'}</small>
               </span>
-              <span className="ops-tab__count">{artists.filter((artist) => artist.labelId === label.id).length}</span>
+              <span className="ops-tab__count">{countFor(label.id)}</span>
             </button>
           ))}
         </aside>
@@ -266,8 +287,8 @@ export const LabelPlatformView: React.FC = () => {
 
           <div className="kpis">
             <div className="kpi">
-              <p className="kpi__label">Roster</p>
-              <p className="kpi__value">{scoped.artists.length}</p>
+              <p className="kpi__label">{headline.label}</p>
+              <p className="kpi__value">{headline.value}</p>
             </div>
             <div className="kpi kpi--accent">
               <p className="kpi__label">Upcoming</p>
@@ -350,11 +371,13 @@ export const LabelPlatformView: React.FC = () => {
                       </p>
                     )}
                     {!trackerLoading && !trackerError && tracker.configured && activeTracker.length === 0 && (
-                      <p className="ops-empty">No releases in the tracker for this imprint yet.</p>
+                      <p className="ops-empty">
+                        No rows in the sheet for this imprint yet — the sheet's <strong>Label</strong> column decides which imprint a release belongs to.
+                      </p>
                     )}
                     {!trackerLoading &&
                       activeTracker.map((row) => {
-                        const rowLabelId = labelIdByName.get(row.label.trim().toLowerCase()) || null;
+                        const rowLabelId = labelIdByName.get(normName(row.label)) || null;
                         const safeLink = /^https?:\/\//i.test(row.link) ? row.link : '';
                         return (
                           <div className="ops-row ops-row--sheet" key={row.id}>
