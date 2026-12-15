@@ -143,6 +143,8 @@ async function migrate() {
       artist_name text NOT NULL DEFAULT '',
       release_date text NOT NULL DEFAULT '',
       isrc text NOT NULL DEFAULT '',
+      collab boolean NOT NULL DEFAULT false,
+      collab_label text NOT NULL DEFAULT '',
       status text NOT NULL DEFAULT 'Draft' CHECK (status IN ('Draft','Ready','Submitted','Live','Rejected')),
       external_id text NOT NULL DEFAULT '',
       external_url text NOT NULL DEFAULT '',
@@ -151,6 +153,8 @@ async function migrate() {
       updated_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS distro_releases_label ON distro_releases (label_id);
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS collab boolean NOT NULL DEFAULT false;
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS collab_label text NOT NULL DEFAULT '';
   `);
   // Backfill once: every legacy admin runs Cyntron Records, and every account holds the artist role until told otherwise.
   await pool.query(`
@@ -914,7 +918,7 @@ async function main() {
   const DISTRO_STATUSES = ['Draft', 'Ready', 'Submitted', 'Live', 'Rejected'];
   const distroOut = (d: any) => ({
     id: d.id, labelId: d.label_id, title: d.title, artistName: d.artist_name, releaseDate: d.release_date,
-    isrc: d.isrc, status: d.status, externalId: d.external_id, externalUrl: d.external_url, notes: d.notes, updatedAt: d.updated_at,
+    isrc: d.isrc, collab: d.collab, collabLabel: d.collab_label, status: d.status, externalId: d.external_id, externalUrl: d.external_url, notes: d.notes, updatedAt: d.updated_at,
   });
   const distroConfig = async () => {
     const row = (await pool.query('SELECT * FROM distro_connection WHERE id = true')).rows[0];
@@ -982,11 +986,14 @@ async function main() {
     if (!isUuid(b.labelId) || !(await labelExists(b.labelId))) return res.status(400).json({ error: 'Pick a label for this release.' });
     if (!canEdit(auth, b.labelId)) return res.status(403).json({ error: 'You can only add releases to a label you run.' });
     if (b.releaseDate && !day(b.releaseDate)) return res.status(400).json({ error: 'Use a release date like 2026-06-03.' });
+    const collab = Boolean(b.collab);
+    const collabLabel = collab ? str(b.collabLabel, 160) : '';
+    if (collab && !collabLabel) return res.status(400).json({ error: 'Enter the collab label name.' });
     const status = DISTRO_STATUSES.includes(b.status) ? b.status : 'Draft';
     const { rows } = await pool.query(
-      `INSERT INTO distro_releases (label_id, title, artist_name, release_date, isrc, status, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [b.labelId, title, str(b.artistName, 160), day(b.releaseDate), str(b.isrc, 20), status, str(b.notes, 1000)]);
+      `INSERT INTO distro_releases (label_id, title, artist_name, release_date, isrc, status, notes, collab, collab_label)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [b.labelId, title, str(b.artistName, 160), day(b.releaseDate), str(b.isrc, 20), status, str(b.notes, 1000), collab, collabLabel]);
     res.json(distroOut(rows[0]));
   }));
 
@@ -1003,15 +1010,18 @@ async function main() {
     if (b.releaseDate && !day(b.releaseDate)) return res.status(400).json({ error: 'Use a release date like 2026-06-03.' });
     const title = b.title === undefined ? cur.title : str(b.title, 140);
     if (!title) return res.status(400).json({ error: 'Enter the release title.' });
+    const collab = b.collab === undefined ? Boolean(cur.collab) : Boolean(b.collab);
+    const collabLabel = !collab ? '' : b.collabLabel === undefined ? cur.collab_label : str(b.collabLabel, 160);
+    if (collab && !collabLabel) return res.status(400).json({ error: 'Enter the collab label name.' });
     const { rows } = await pool.query(
       `UPDATE distro_releases SET label_id = $2, title = $3, artist_name = $4, release_date = $5, isrc = $6,
-         status = $7, notes = $8, updated_at = now() WHERE id = $1 RETURNING *`,
+         status = $7, notes = $8, collab = $9, collab_label = $10, updated_at = now() WHERE id = $1 RETURNING *`,
       [cur.id, isUuid(labelId) ? labelId : cur.label_id, title,
         b.artistName === undefined ? cur.artist_name : str(b.artistName, 160),
         b.releaseDate === undefined ? cur.release_date : day(b.releaseDate),
         b.isrc === undefined ? cur.isrc : str(b.isrc, 20),
         b.status === undefined ? cur.status : b.status,
-        b.notes === undefined ? cur.notes : str(b.notes, 1000)]);
+        b.notes === undefined ? cur.notes : str(b.notes, 1000), collab, collabLabel]);
     res.json(distroOut(rows[0]));
   }));
 
@@ -1040,7 +1050,9 @@ async function main() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
         body: JSON.stringify({
-          title: cur.title, artist: cur.artist_name, label: label?.name || '', labelSlug: label?.slug || '',
+          title: cur.title, artist: cur.artist_name,
+          label: cur.collab && cur.collab_label ? cur.collab_label : label?.name || '', labelSlug: label?.slug || '',
+          collab: Boolean(cur.collab), collabLabel: cur.collab_label || '',
           releaseDate: cur.release_date || null, isrc: cur.isrc || null, notes: cur.notes || '',
         }),
         signal: AbortSignal.timeout(15000),
