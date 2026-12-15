@@ -21,5 +21,9 @@ services:
         sync: false
       - key: TRACKER_SHEET_ID
         value: 1mD71fHxI8VRmIOhBAf8JvJ5y1ceoISTNNSxA_WJ65MU
+      - key: LABELCASTER_API_URL
+        sync: false
+      - key: LABELCASTER_API_KEY
+        sync: false
       - key: GEMINI_MODEL
         value: models/gemini-3.8-flash

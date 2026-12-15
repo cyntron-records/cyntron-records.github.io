@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api';
+import { isStaff } from '../roles';
 import { AlertCircle, CheckCircle, ChevronUp, Clock, FileText, Send, Upload } from 'lucide-react';
 
 interface DemoDropViewProps {
@@ -253,7 +254,7 @@ export const DemoDropView: React.FC<DemoDropViewProps> = ({ user, onOpenAuth }) 
     }
   };
 
-  const myDemos = user?.role === 'admin' ? demos : demos.filter((demo) => demo.artistId === user?.id);
+  const myDemos = isStaff(user) ? demos : demos.filter((demo) => demo.artistId === user?.id);
 
   return (
     <div className="wrap">

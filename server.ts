@@ -18,6 +18,7 @@ if (!DATABASE_URL) throw new Error('DATABASE_URL is not set (Neon connection str
 if (!JWT_SECRET || JWT_SECRET.length < 32) throw new Error('JWT_SECRET must be set to a random string of 32+ characters');
 
 const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 5 });
+const PARENT_SLUG = 'cyntron';
 
 async function migrate() {
   await pool.query(`
@@ -62,7 +63,7 @@ async function migrate() {
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       slug text NOT NULL UNIQUE,
       name text NOT NULL,
-      kind text NOT NULL DEFAULT 'sublabel' CHECK (kind IN ('parent','sublabel')),
+      kind text NOT NULL DEFAULT 'sublabel' CHECK (kind IN ('parent','label','sublabel')),
       tagline text NOT NULL DEFAULT '',
       accent text NOT NULL DEFAULT '#c9332c',
       sort_order integer NOT NULL DEFAULT 0,
@@ -105,6 +106,63 @@ async function migrate() {
     ON CONFLICT (slug) DO NOTHING;
   `);
 
+  // Existing databases: allow the new "label" kind, add the later labels, and give roles + distribution a home.
+  await pool.query(`
+    ALTER TABLE labels DROP CONSTRAINT IF EXISTS labels_kind_check;
+    ALTER TABLE labels ADD CONSTRAINT labels_kind_check CHECK (kind IN ('parent','label','sublabel'));
+    INSERT INTO labels (slug, name, kind, tagline, accent, sort_order) VALUES
+      ('luxe', 'LUXE FUNK', 'sublabel', 'Imprint of Cyntron Records', '#b23a6b', 5),
+      ('project1', 'Project_1', 'label', 'Label managed under Cyntron Records', '#4b5bd6', 6),
+      ('adx', 'ADX Records', 'label', 'Label managed under Cyntron Records', '#1f7a7a', 7),
+      ('kx', 'KX Records', 'label', 'Label managed under Cyntron Records', '#8a6a3b', 8)
+    ON CONFLICT (slug) DO NOTHING;
+    CREATE TABLE IF NOT EXISTS user_roles (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role text NOT NULL CHECK (role IN ('artist','cover','editor','a&r','mod','admin')),
+      label_id uuid REFERENCES labels(id) ON DELETE CASCADE,
+      granted_by uuid REFERENCES users(id) ON DELETE SET NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS user_roles_once ON user_roles (user_id, role, COALESCE(label_id, '00000000-0000-0000-0000-000000000000'::uuid));
+    CREATE INDEX IF NOT EXISTS user_roles_user ON user_roles (user_id);
+    CREATE INDEX IF NOT EXISTS user_roles_label ON user_roles (label_id);
+    CREATE TABLE IF NOT EXISTS distro_connection (
+      id boolean PRIMARY KEY DEFAULT true CHECK (id),
+      provider text NOT NULL DEFAULT 'labelcaster',
+      base_url text NOT NULL DEFAULT '',
+      api_key text NOT NULL DEFAULT '',
+      releases_path text NOT NULL DEFAULT '/releases',
+      connected_at timestamptz,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS distro_releases (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      label_id uuid NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+      title text NOT NULL,
+      artist_name text NOT NULL DEFAULT '',
+      release_date text NOT NULL DEFAULT '',
+      isrc text NOT NULL DEFAULT '',
+      status text NOT NULL DEFAULT 'Draft' CHECK (status IN ('Draft','Ready','Submitted','Live','Rejected')),
+      external_id text NOT NULL DEFAULT '',
+      external_url text NOT NULL DEFAULT '',
+      notes text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS distro_releases_label ON distro_releases (label_id);
+  `);
+  // Backfill once: every legacy admin runs Cyntron Records, and every account holds the artist role until told otherwise.
+  await pool.query(`
+    INSERT INTO user_roles (user_id, role, label_id)
+    SELECT u.id, 'admin', l.id FROM users u JOIN labels l ON l.slug = 'cyntron' WHERE u.role = 'admin'
+    ON CONFLICT DO NOTHING;
+    INSERT INTO user_roles (user_id, role)
+    SELECT u.id, 'artist' FROM users u
+    WHERE NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id)
+    ON CONFLICT DO NOTHING;
+  `);
+
   // First run only: open the desk with the label family and the current public roster already in place.
   const parent = (await pool.query("SELECT id FROM labels WHERE slug = 'cyntron'")).rows[0];
   if (!parent) return;
@@ -140,7 +198,27 @@ const STATUSES = ['Pending', 'Reviewed', 'Shortlisted', 'Signed', 'Rejected'];
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const isUrl = (v: string) => { try { return ['http:', 'https:'].includes(new URL(v).protocol); } catch { return false; } };
 
-const publicUser = (u: any) => ({ id: u.id, name: u.name, email: u.email, role: u.role });
+const ROLES = ['artist', 'cover', 'editor', 'a&r', 'mod', 'admin'] as const;
+type Role = (typeof ROLES)[number];
+const STAFF_ROLES: Role[] = ['a&r', 'mod', 'admin'];
+const ROLE_CATALOG = [
+  { id: 'artist', label: 'Artist', kind: 'creator', hint: 'Submits demos and follows their releases.' },
+  { id: 'cover', label: 'Cover artist', kind: 'creator', hint: 'Makes cover art for releases.' },
+  { id: 'editor', label: 'Editor', kind: 'creator', hint: 'Makes edits and clips for the label.' },
+  { id: 'a&r', label: 'A&R', kind: 'staff', hint: 'Reviews and routes submissions.' },
+  { id: 'mod', label: 'Mod', kind: 'staff', hint: 'Runs releases, roster and distribution.' },
+  { id: 'admin', label: 'Admin', kind: 'staff', hint: 'Full control of the label, its team and its distro.' },
+];
+type Grant = { id: string; role: Role; labelId: string | null; labelSlug: string; labelName: string; labelKind: string };
+const grantOut = (g: any): Grant => ({
+  id: g.id, role: g.role, labelId: g.label_id ?? null,
+  labelSlug: g.label_slug || '', labelName: g.label_name || '', labelKind: g.label_kind || '',
+});
+const grantsFor = async (userId: string): Promise<Grant[]> => (await pool.query(
+  `SELECT r.id, r.role, r.label_id, r.created_at, l.slug AS label_slug, l.name AS label_name, l.kind AS label_kind
+   FROM user_roles r LEFT JOIN labels l ON l.id = r.label_id WHERE r.user_id = $1
+   ORDER BY l.sort_order NULLS FIRST, r.created_at`, [userId])).rows.map(grantOut);
+const publicUser = (u: any, grants: Grant[]) => ({ id: u.id, name: u.name, email: u.email, role: u.role, roles: grants });
 const demoOut = (d: any) => ({
   id: d.id, artistId: d.user_id, artistName: d.artist_name, trackTitle: d.track_title, genre: d.genre,
   bio: d.bio, soundcloudUrl: d.track_url, audioUrl: d.track_url, labelId: d.label_id,
@@ -148,24 +226,50 @@ const demoOut = (d: any) => ({
 });
 const signToken = (u: any) => jwt.sign({ sub: u.id, role: u.role }, JWT_SECRET!, { expiresIn: '7d' });
 
-type AuthedRequest = Request & { auth?: { id: string; role: string } };
+type AuthedRequest = Request & { auth?: { id: string; legacyAdmin: boolean; grants: Grant[] } };
+type AuthState = NonNullable<AuthedRequest['auth']>;
 
+// Roles live in user_roles and are re-read on every request, so a role change (or a demotion) applies at once.
 const requireAuth = (req: AuthedRequest, res: Response, next: NextFunction) => {
   const h = req.headers.authorization || '';
+  let payload: any;
   try {
-    const payload = jwt.verify(h.replace(/^Bearer /, ''), JWT_SECRET!) as any;
-    req.auth = { id: payload.sub, role: payload.role };
-    next();
+    payload = jwt.verify(h.replace(/^Bearer /, ''), JWT_SECRET!);
   } catch {
-    res.status(401).json({ error: 'Please sign in again.' });
+    return res.status(401).json({ error: 'Please sign in again.' });
   }
+  (async () => {
+    const u = (await pool.query('SELECT id, role FROM users WHERE id = $1', [payload.sub])).rows[0];
+    if (!u) throw Object.assign(new Error('Please sign in again.'), { status: 401 });
+    req.auth = { id: u.id, legacyAdmin: u.role === 'admin', grants: await grantsFor(u.id) };
+    next();
+  })().catch(next);
 };
-// Re-checks the role in the database so a demoted admin loses access immediately.
-const requireAdmin = (req: AuthedRequest, res: Response, next: NextFunction) => {
-  pool.query('SELECT role FROM users WHERE id = $1', [req.auth!.id])
-    .then(({ rows }) => (rows[0]?.role === 'admin' ? next() : res.status(403).json({ error: 'Admins only.' })))
-    .catch(next);
+
+// Cyntron staff (admin, mod or A&R on the parent label) see every label. Legacy `users.role = 'admin'` is a Cyntron admin.
+const isCyntronStaff = (auth: AuthState) =>
+  auth.legacyAdmin || auth.grants.some((g) => STAFF_ROLES.includes(g.role) && g.labelSlug === PARENT_SLUG);
+const isCyntronAdmin = (auth: AuthState) =>
+  auth.legacyAdmin || auth.grants.some((g) => g.role === 'admin' && g.labelSlug === PARENT_SLUG);
+const hasStaffRole = (auth: AuthState) => isCyntronStaff(auth) || auth.grants.some((g) => STAFF_ROLES.includes(g.role));
+// Staff roles a user holds on one label: what they hold on that label, plus anything they hold on Cyntron Records.
+const rolesOnLabel = (auth: AuthState, labelId: string) => {
+  const set = new Set<Role>();
+  if (auth.legacyAdmin) set.add('admin');
+  auth.grants.forEach((g) => {
+    if (g.role === 'admin' && g.labelSlug === PARENT_SLUG) set.add('admin');
+    if (STAFF_ROLES.includes(g.role) && (g.labelSlug === PARENT_SLUG || g.labelId === labelId)) set.add(g.role);
+  });
+  return set;
 };
+const canReview = (auth: AuthState, labelId: string) => rolesOnLabel(auth, labelId).size > 0;
+const canEdit = (auth: AuthState, labelId: string) => {
+  const roles = rolesOnLabel(auth, labelId);
+  return roles.has('admin') || roles.has('mod');
+};
+const canAdmin = (auth: AuthState, labelId: string) => rolesOnLabel(auth, labelId).has('admin');
+const requireStaff = (req: AuthedRequest, res: Response, next: NextFunction) =>
+  hasStaffRole(req.auth!) ? next() : res.status(403).json({ error: 'Label staff only.' });
 const wrap = (fn: (req: AuthedRequest, res: Response) => Promise<any>) =>
   (req: Request, res: Response, next: NextFunction) => fn(req as AuthedRequest, res).catch(next);
 
@@ -369,7 +473,8 @@ async function main() {
     try {
       const { rows } = await pool.query(
         `INSERT INTO users (name, email, password_hash) VALUES ($1,$2,$3) RETURNING *`, [name, email, hash]);
-      res.json({ user: publicUser(rows[0]), token: signToken(rows[0]) });
+      await pool.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'artist')", [rows[0].id]);
+      res.json({ user: publicUser(rows[0], await grantsFor(rows[0].id)), token: signToken(rows[0]) });
     } catch (e: any) {
       if (e.code === '23505') return res.status(409).json({ error: 'That email is already registered.' });
       throw e;
@@ -381,19 +486,26 @@ async function main() {
     const { rows } = await pool.query('SELECT * FROM users WHERE lower(email) = $1', [email]);
     const ok = rows[0] && (await bcrypt.compare(password, rows[0].password_hash));
     if (!ok) return res.status(401).json({ error: 'Incorrect email or password.' });
-    res.json({ user: publicUser(rows[0]), token: signToken(rows[0]) });
+    res.json({ user: publicUser(rows[0], await grantsFor(rows[0].id)), token: signToken(rows[0]) });
   }));
 
   app.get('/api/auth/me', requireAuth, wrap(async (req, res) => {
     const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [req.auth!.id]);
     if (!rows[0]) return res.status(401).json({ error: 'Account not found.' });
-    res.json({ user: publicUser(rows[0]) });
+    res.json({ user: publicUser(rows[0], await grantsFor(rows[0].id)) });
   }));
 
   app.get('/api/demos', requireAuth, wrap(async (req, res) => {
-    const q = req.auth!.role === 'admin'
-      ? await pool.query('SELECT * FROM demos ORDER BY created_at DESC LIMIT 500')
-      : await pool.query('SELECT * FROM demos WHERE user_id = $1 ORDER BY created_at DESC', [req.auth!.id]);
+    const auth = req.auth!;
+    if (isCyntronStaff(auth)) {
+      res.json((await pool.query('SELECT * FROM demos ORDER BY created_at DESC LIMIT 500')).rows.map(demoOut));
+      return;
+    }
+    // Label staff see their own submissions and every submission routed to a label they work on.
+    const myLabels = [...new Set(auth.grants.filter((g) => STAFF_ROLES.includes(g.role) && g.labelId).map((g) => g.labelId!))];
+    const q = myLabels.length
+      ? await pool.query('SELECT * FROM demos WHERE user_id = $1 OR label_id = ANY($2::uuid[]) ORDER BY created_at DESC LIMIT 500', [auth.id, myLabels])
+      : await pool.query('SELECT * FROM demos WHERE user_id = $1 ORDER BY created_at DESC', [auth.id]);
     res.json(q.rows.map(demoOut));
   }));
 
@@ -412,7 +524,7 @@ async function main() {
   }));
 
   app.get('/api/release-forms', requireAuth, wrap(async (req, res) => {
-    const q = req.auth!.role === 'admin'
+    const q = isCyntronStaff(req.auth!)
       ? await pool.query('SELECT * FROM release_forms')
       : await pool.query('SELECT * FROM release_forms WHERE user_id = $1', [req.auth!.id]);
     res.json(Object.fromEntries(q.rows.map((r: any) => [r.demo_id, { ...r.data, syncedToTracker: r.sheet_row != null, updatedAt: r.updated_at }])));
@@ -450,11 +562,19 @@ async function main() {
     res.json({ ok: true, synced });
   }));
 
-  app.patch('/api/demos/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
+  app.patch('/api/demos/:id', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    const cur = (await pool.query('SELECT * FROM demos WHERE id = $1', [req.params.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Demo not found.' });
+    if (!hasStaffRole(auth)) return res.status(403).json({ error: 'Label staff only.' });
+    if (!isCyntronStaff(auth) && cur.label_id && !canReview(auth, cur.label_id))
+      return res.status(403).json({ error: 'That submission belongs to another label.' });
     const { status, rating, feedback, labelId } = req.body;
     if (status !== undefined && !STATUSES.includes(status)) return res.status(400).json({ error: 'Unknown status.' });
     if (labelId !== undefined && labelId !== null && !isUuid(labelId)) return res.status(400).json({ error: 'Unknown label.' });
     if (labelId && !(await labelExists(labelId))) return res.status(400).json({ error: 'That label does not exist.' });
+    if (labelId && !isCyntronStaff(auth) && !canReview(auth, labelId))
+      return res.status(403).json({ error: 'You can only route a submission to a label you work on.' });
     const { rows } = await pool.query(
       `UPDATE demos SET status = COALESCE($2, status), rating = COALESCE($3, rating), feedback = COALESCE($4, feedback),
          label_id = CASE WHEN $6 THEN $5::uuid ELSE label_id END
@@ -464,9 +584,12 @@ async function main() {
     res.json(demoOut(rows[0]));
   }));
 
-  app.post('/api/demos/:id/ai-analyze', requireAuth, requireAdmin, wrap(async (req, res) => {
+  app.post('/api/demos/:id/ai-analyze', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
     const demo = (await pool.query('SELECT * FROM demos WHERE id = $1', [req.params.id])).rows[0];
     if (!demo) return res.status(404).json({ error: 'Demo not found.' });
+    if (!hasStaffRole(auth) || (!isCyntronStaff(auth) && demo.label_id && !canReview(auth, demo.label_id)))
+      return res.status(403).json({ error: 'That submission is handled by another label.' });
     const r = await aiReview(demo);
     const { rows } = await pool.query(
       'UPDATE demos SET rating = $2, status = $3, feedback = $4 WHERE id = $1 RETURNING *', [demo.id, r.score, r.status, r.feedback]);
@@ -492,16 +615,39 @@ async function main() {
     status: r.status, releaseDate: r.release_date, isrc: r.isrc, notes: r.notes, createdAt: r.created_at,
   });
 
-  app.get('/api/platform', requireAuth, requireAdmin, wrap(async (_req, res) => {
-    const [labels, artists, releases] = await Promise.all([
-      pool.query('SELECT * FROM labels ORDER BY sort_order, name'),
-      pool.query('SELECT * FROM roster_artists ORDER BY created_at'),
-      pool.query("SELECT * FROM label_releases ORDER BY (release_date = '') , release_date DESC, created_at DESC"),
+  const teamOut = (r: any) => ({
+    id: r.id, userId: r.user_id, name: r.name, email: r.email, role: r.role,
+    labelId: r.label_id, labelName: r.label_name || '', labelSlug: r.label_slug || '', createdAt: r.created_at,
+  });
+  const teamQuery = async (labelIds: string[] | null) => (await pool.query(
+    `SELECT r.id, r.role, r.label_id, r.created_at, u.id AS user_id, u.name, u.email, l.name AS label_name, l.slug AS label_slug
+     FROM user_roles r JOIN users u ON u.id = r.user_id LEFT JOIN labels l ON l.id = r.label_id
+     ${labelIds ? 'WHERE r.label_id = ANY($1::uuid[])' : ''}
+     ORDER BY l.sort_order NULLS FIRST, u.name`, labelIds ? [labelIds] : [])).rows.map(teamOut);
+
+  // Cyntron staff get every label; everyone else gets the labels they hold a staff role on.
+  app.get('/api/platform', requireAuth, requireStaff, wrap(async (req, res) => {
+    const auth = req.auth!;
+    const cyntron = isCyntronStaff(auth);
+    const allLabels = (await pool.query('SELECT * FROM labels ORDER BY sort_order, name')).rows;
+    const staffIds = new Set(auth.grants.filter((g) => STAFF_ROLES.includes(g.role) && g.labelId).map((g) => g.labelId!));
+    const labels = cyntron ? allLabels : allLabels.filter((l) => staffIds.has(l.id));
+    const ids = labels.map((l) => l.id);
+    const [artists, releases] = await Promise.all([
+      pool.query('SELECT * FROM roster_artists WHERE label_id = ANY($1::uuid[]) ORDER BY created_at', [ids]),
+      pool.query("SELECT * FROM label_releases WHERE label_id = ANY($1::uuid[]) ORDER BY (release_date = '') , release_date DESC, created_at DESC", [ids]),
     ]);
+    const adminIds = labels.filter((l) => canAdmin(auth, l.id)).map((l) => l.id);
+    const team = isCyntronAdmin(auth) ? await teamQuery(null) : adminIds.length ? await teamQuery(adminIds) : [];
     res.json({
-      labels: labels.rows.map(labelOut),
+      labels: labels.map((l) => ({
+        ...labelOut(l), canAdmin: canAdmin(auth, l.id), canEdit: canEdit(auth, l.id), canReview: canReview(auth, l.id),
+      })),
       artists: artists.rows.map(artistOut),
       releases: releases.rows.map(releaseOut),
+      team,
+      roles: ROLE_CATALOG,
+      me: { id: auth.id, cyntronStaff: cyntron, cyntronAdmin: isCyntronAdmin(auth) },
     });
   }));
 
@@ -511,6 +657,8 @@ async function main() {
   const TRACKER_URL = TRACKER_SHEET_ID
     ? 'https://docs.google.com/spreadsheets/d/' + TRACKER_SHEET_ID + '/edit'
     : '';
+  // Sheet label names are free text ("BS Records", "B.S. Records "), and "Records" is often dropped, so compare loosely.
+  const trackerKey = (v: string) => (v || '').toLowerCase().replace(/[^a-z0-9]+/g, '').replace(/records$/, '');
   const isoDay = (raw: string) => {
     if (!raw) return '';
     if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
@@ -580,13 +728,19 @@ async function main() {
     return parseCsv(text).slice(1).map((row) => Array.from({ length: width }, (_, i) => String(row[i] ?? '')));
   }
 
-  app.get('/api/platform/tracker', requireAuth, requireAdmin, wrap(async (_req, res) => {
+  app.get('/api/platform/tracker', requireAuth, requireStaff, wrap(async (req, res) => {
     if (!TRACKER_SHEET_ID) return res.json({ configured: false, releases: [], sheetUrl: '' });
     try {
+      const auth = req.auth!;
       const values = await trackerValues();
+      const cyntron = isCyntronStaff(auth);
+      const mine = new Set(auth.grants.filter((g) => STAFF_ROLES.includes(g.role) && g.labelId).map((g) => g.labelId!));
+      // Label staff only read the tracker rows of their own labels.
+      const allowed = new Set((await pool.query('SELECT * FROM labels')).rows.filter((l) => cyntron || mine.has(l.id)).map((l) => trackerKey(l.name)));
       const releases = values
         .map(trackerOut)
         .filter((release) => release.title || release.artistName)
+        .filter((release) => cyntron || allowed.has(trackerKey(release.label)))
         .sort((a, b) => (a.sortDate || '9999-99-99').localeCompare(b.sortDate || '9999-99-99'));
       res.json({ configured: true, releases, sheetUrl: TRACKER_URL });
     } catch (e: any) {
@@ -595,7 +749,10 @@ async function main() {
     }
   }));
 
-  app.patch('/api/platform/labels/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
+  app.patch('/api/platform/labels/:id', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    if (!isUuid(req.params.id) || !canAdmin(auth, req.params.id))
+      return res.status(403).json({ error: 'Admins of that label only.' });
     const b = req.body || {};
     const name = b.name === undefined ? null : str(b.name, 80);
     const tagline = b.tagline === undefined ? null : str(b.tagline, 160);
@@ -609,11 +766,13 @@ async function main() {
     res.json(labelOut(rows[0]));
   }));
 
-  app.post('/api/platform/artists', requireAuth, requireAdmin, wrap(async (req, res) => {
+  app.post('/api/platform/artists', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
     const b = req.body || {};
     const name = str(b.name, 80);
     if (!name) return res.status(400).json({ error: 'Enter the artist name.' });
     if (!isUuid(b.labelId) || !(await labelExists(b.labelId))) return res.status(400).json({ error: 'Pick a label for this artist.' });
+    if (!canEdit(auth, b.labelId)) return res.status(403).json({ error: 'You can only add artists to a label you run.' });
     const status = ARTIST_STATUSES.includes(b.status) ? b.status : 'active';
     const { rows } = await pool.query(
       `INSERT INTO roster_artists (label_id, name, genre, country, status, email, notes)
@@ -622,15 +781,18 @@ async function main() {
     res.json(artistOut(rows[0]));
   }));
 
-  app.patch('/api/platform/artists/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
+  app.patch('/api/platform/artists/:id', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
     const cur = (await pool.query('SELECT * FROM roster_artists WHERE id = $1', [req.params.id])).rows[0];
     if (!cur) return res.status(404).json({ error: 'Artist not found.' });
+    if (!canEdit(auth, cur.label_id)) return res.status(403).json({ error: 'You can only change artists of a label you run.' });
     const b = req.body || {};
     const name = b.name === undefined ? cur.name : str(b.name, 80);
     const labelId = b.labelId === undefined ? cur.label_id : b.labelId;
     const status = b.status === undefined ? cur.status : (ARTIST_STATUSES.includes(b.status) ? b.status : '');
     if (!name) return res.status(400).json({ error: 'Enter the artist name.' });
     if (!isUuid(labelId) || !(await labelExists(labelId))) return res.status(400).json({ error: 'Pick an existing label.' });
+    if (!canEdit(auth, labelId)) return res.status(403).json({ error: 'You can only move artists to a label you run.' });
     if (!status) return res.status(400).json({ error: 'Unknown roster status.' });
     const { rows } = await pool.query(
       `UPDATE roster_artists SET label_id = $2, name = $3, genre = $4, country = $5, status = $6, email = $7, notes = $8
@@ -644,17 +806,22 @@ async function main() {
     res.json(artistOut(rows[0]));
   }));
 
-  app.delete('/api/platform/artists/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
-    const { rows } = await pool.query('DELETE FROM roster_artists WHERE id = $1 RETURNING id', [req.params.id]);
-    if (!rows[0]) return res.status(404).json({ error: 'Artist not found.' });
+  app.delete('/api/platform/artists/:id', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    const cur = (await pool.query('SELECT label_id FROM roster_artists WHERE id = $1', [req.params.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Artist not found.' });
+    if (!canAdmin(auth, cur.label_id)) return res.status(403).json({ error: 'Admins of that label only.' });
+    await pool.query('DELETE FROM roster_artists WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
   }));
 
-  app.post('/api/platform/releases', requireAuth, requireAdmin, wrap(async (req, res) => {
+  app.post('/api/platform/releases', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
     const b = req.body || {};
     const title = str(b.title, 140);
     if (!title) return res.status(400).json({ error: 'Enter the release title.' });
     if (!isUuid(b.labelId) || !(await labelExists(b.labelId))) return res.status(400).json({ error: 'Pick a label for this release.' });
+    if (!canEdit(auth, b.labelId)) return res.status(403).json({ error: 'You can only add releases to a label you run.' });
     if (b.releaseDate && !day(b.releaseDate)) return res.status(400).json({ error: 'Use a release date like 2026-06-03.' });
     const status = RELEASE_STATUSES.includes(b.status) ? b.status : 'Planned';
     const artistId = isUuid(b.artistId) ? b.artistId : null;
@@ -665,15 +832,18 @@ async function main() {
     res.json(releaseOut(rows[0]));
   }));
 
-  app.patch('/api/platform/releases/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
+  app.patch('/api/platform/releases/:id', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
     const cur = (await pool.query('SELECT * FROM label_releases WHERE id = $1', [req.params.id])).rows[0];
     if (!cur) return res.status(404).json({ error: 'Release not found.' });
+    if (!canEdit(auth, cur.label_id)) return res.status(403).json({ error: 'You can only change releases of a label you run.' });
     const b = req.body || {};
     const title = b.title === undefined ? cur.title : str(b.title, 140);
     const labelId = b.labelId === undefined ? cur.label_id : b.labelId;
     const status = b.status === undefined ? cur.status : (RELEASE_STATUSES.includes(b.status) ? b.status : '');
     if (!title) return res.status(400).json({ error: 'Enter the release title.' });
     if (!isUuid(labelId) || !(await labelExists(labelId))) return res.status(400).json({ error: 'Pick an existing label.' });
+    if (!canEdit(auth, labelId)) return res.status(403).json({ error: 'You can only move releases to a label you run.' });
     if (!status) return res.status(400).json({ error: 'Unknown release status.' });
     if (b.releaseDate && !day(b.releaseDate)) return res.status(400).json({ error: 'Use a release date like 2026-06-03.' });
     const { rows } = await pool.query(
@@ -692,10 +862,204 @@ async function main() {
     res.json(releaseOut(rows[0]));
   }));
 
-  app.delete('/api/platform/releases/:id', requireAuth, requireAdmin, wrap(async (req, res) => {
-    const { rows } = await pool.query('DELETE FROM label_releases WHERE id = $1 RETURNING id', [req.params.id]);
-    if (!rows[0]) return res.status(404).json({ error: 'Release not found.' });
+  app.delete('/api/platform/releases/:id', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    const cur = (await pool.query('SELECT label_id FROM label_releases WHERE id = $1', [req.params.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Release not found.' });
+    if (!canAdmin(auth, cur.label_id)) return res.status(403).json({ error: 'Admins of that label only.' });
+    await pool.query('DELETE FROM label_releases WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
+  }));
+
+  // ---- Team roles: one account can hold several roles, site-wide or on a single label ----
+  app.post('/api/team', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    const b = req.body || {};
+    const role = ROLES.includes(b.role) ? (b.role as Role) : null;
+    if (!role) return res.status(400).json({ error: 'Pick a role.' });
+    const email = str(b.email, 200).toLowerCase();
+    const labelId = isUuid(b.labelId) ? b.labelId : null;
+    if (STAFF_ROLES.includes(role) && !labelId) return res.status(400).json({ error: 'Pick the label this role is for.' });
+    if (labelId && !canAdmin(auth, labelId)) return res.status(403).json({ error: 'Admins of that label only.' });
+    if (!labelId && !isCyntronAdmin(auth)) return res.status(403).json({ error: 'Only a Cyntron admin can give a site-wide role.' });
+    const user = (await pool.query('SELECT * FROM users WHERE lower(email) = $1', [email])).rows[0];
+    if (!user) return res.status(404).json({ error: 'No account uses that email yet. Ask them to register on the site first.' });
+    const ins = await pool.query(
+      `INSERT INTO user_roles (user_id, role, label_id, granted_by) VALUES ($1,$2,$3,$4)
+       ON CONFLICT DO NOTHING RETURNING id`, [user.id, role, labelId, auth.id]);
+    if (!ins.rows[0]) return res.status(409).json({ error: 'That account already has this role.' });
+    res.json({ id: ins.rows[0].id, userId: user.id, name: user.name, email: user.email, role, labelId });
+  }));
+
+  app.delete('/api/team/:id', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Role not found.' });
+    const row = (await pool.query(
+      `SELECT r.id, r.role, r.label_id, l.slug AS label_slug FROM user_roles r LEFT JOIN labels l ON l.id = r.label_id WHERE r.id = $1`,
+      [req.params.id])).rows[0];
+    if (!row) return res.status(404).json({ error: 'Role not found.' });
+    if (row.label_id ? !canAdmin(auth, row.label_id) : !isCyntronAdmin(auth))
+      return res.status(403).json({ error: 'Admins of that label only.' });
+    if (row.role === 'admin' && row.label_slug === PARENT_SLUG) {
+      const grants = await pool.query(
+        "SELECT count(*)::int AS n FROM user_roles r JOIN labels l ON l.id = r.label_id WHERE r.role = 'admin' AND l.slug = 'cyntron' AND r.id <> $1", [row.id]);
+      const legacy = await pool.query("SELECT count(*)::int AS n FROM users WHERE role = 'admin'");
+      if (grants.rows[0].n + legacy.rows[0].n === 0) return res.status(400).json({ error: 'Keep at least one Cyntron admin.' });
+    }
+    await pool.query('DELETE FROM user_roles WHERE id = $1', [row.id]);
+    res.json({ ok: true });
+  }));
+
+  // ---- Distribution (Labelcaster): one connection, a queue per label ----
+  const DISTRO_STATUSES = ['Draft', 'Ready', 'Submitted', 'Live', 'Rejected'];
+  const distroOut = (d: any) => ({
+    id: d.id, labelId: d.label_id, title: d.title, artistName: d.artist_name, releaseDate: d.release_date,
+    isrc: d.isrc, status: d.status, externalId: d.external_id, externalUrl: d.external_url, notes: d.notes, updatedAt: d.updated_at,
+  });
+  const distroConfig = async () => {
+    const row = (await pool.query('SELECT * FROM distro_connection WHERE id = true')).rows[0];
+    const envUrl = (process.env.LABELCASTER_API_URL || '').trim().replace(/\/+$/, '');
+    const envKey = (process.env.LABELCASTER_API_KEY || '').trim();
+    const baseUrl = (row?.base_url || envUrl || '').replace(/\/+$/, '');
+    const apiKey = row?.api_key || envKey;
+    const releasesPath = row?.releases_path || '/releases';
+    return { baseUrl, apiKey, releasesPath, connected: Boolean(baseUrl && apiKey), source: row?.base_url ? 'desk' : envUrl || envKey ? 'env' : '' };
+  };
+  const distroState = async (auth: AuthState) => {
+    const cfg = await distroConfig();
+    const all = isCyntronStaff(auth);
+    const ids = [...new Set(auth.grants.filter((g) => STAFF_ROLES.includes(g.role) && g.labelId).map((g) => g.labelId!))];
+    const q = all
+      ? await pool.query("SELECT * FROM distro_releases ORDER BY (release_date = ''), release_date DESC, created_at DESC")
+      : await pool.query("SELECT * FROM distro_releases WHERE label_id = ANY($1::uuid[]) ORDER BY (release_date = ''), release_date DESC, created_at DESC", [ids]);
+    return {
+      provider: 'labelcaster',
+      connected: cfg.connected,
+      source: cfg.source,
+      baseUrl: cfg.baseUrl,
+      keyHint: cfg.apiKey ? '•••• ' + cfg.apiKey.slice(-4) : '',
+      releasesPath: cfg.releasesPath,
+      canConfigure: isCyntronAdmin(auth),
+      releases: q.rows.map(distroOut),
+    };
+  };
+
+  app.get('/api/distro', requireAuth, requireStaff, wrap(async (req, res) => res.json(await distroState(req.auth!))));
+
+  app.put('/api/distro/config', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    if (!isCyntronAdmin(auth)) return res.status(403).json({ error: 'Cyntron admins only.' });
+    const b = req.body || {};
+    const baseUrl = str(b.baseUrl, 300).replace(/\/+$/, '');
+    const apiKey = str(b.apiKey, 400);
+    const releasesPath = str(b.releasesPath, 120) || '/releases';
+    if (baseUrl && !isUrl(baseUrl)) return res.status(400).json({ error: 'Enter a full http(s) URL for the Labelcaster API.' });
+    await pool.query(
+      `INSERT INTO distro_connection (id, base_url, api_key, releases_path, connected_at)
+       VALUES (true, $1, $2, $3, CASE WHEN $1 <> '' AND $2 <> '' THEN now() END)
+       ON CONFLICT (id) DO UPDATE SET
+         base_url = EXCLUDED.base_url,
+         api_key = CASE WHEN EXCLUDED.api_key <> '' THEN EXCLUDED.api_key ELSE distro_connection.api_key END,
+         releases_path = EXCLUDED.releases_path,
+         updated_at = now(),
+         connected_at = CASE WHEN EXCLUDED.base_url <> '' AND (EXCLUDED.api_key <> '' OR distro_connection.api_key <> '') THEN now() ELSE NULL END`,
+      [baseUrl, apiKey, releasesPath]);
+    res.json(await distroState(auth));
+  }));
+
+  app.delete('/api/distro/config', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    if (!isCyntronAdmin(auth)) return res.status(403).json({ error: 'Cyntron admins only.' });
+    await pool.query('DELETE FROM distro_connection');
+    res.json(await distroState(auth));
+  }));
+
+  app.post('/api/distro/releases', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    const b = req.body || {};
+    const title = str(b.title, 140);
+    if (!title) return res.status(400).json({ error: 'Enter the release title.' });
+    if (!isUuid(b.labelId) || !(await labelExists(b.labelId))) return res.status(400).json({ error: 'Pick a label for this release.' });
+    if (!canEdit(auth, b.labelId)) return res.status(403).json({ error: 'You can only add releases to a label you run.' });
+    if (b.releaseDate && !day(b.releaseDate)) return res.status(400).json({ error: 'Use a release date like 2026-06-03.' });
+    const status = DISTRO_STATUSES.includes(b.status) ? b.status : 'Draft';
+    const { rows } = await pool.query(
+      `INSERT INTO distro_releases (label_id, title, artist_name, release_date, isrc, status, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [b.labelId, title, str(b.artistName, 160), day(b.releaseDate), str(b.isrc, 20), status, str(b.notes, 1000)]);
+    res.json(distroOut(rows[0]));
+  }));
+
+  app.patch('/api/distro/releases/:id', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    const cur = (await pool.query('SELECT * FROM distro_releases WHERE id = $1', [req.params.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Distro release not found.' });
+    const b = req.body || {};
+    const labelId = b.labelId === undefined ? cur.label_id : b.labelId;
+    if (!canEdit(auth, cur.label_id) || (isUuid(labelId) && !canEdit(auth, labelId)))
+      return res.status(403).json({ error: 'You can only change releases of a label you run.' });
+    if (isUuid(labelId) && !(await labelExists(labelId))) return res.status(400).json({ error: 'Pick an existing label.' });
+    if (b.status !== undefined && !DISTRO_STATUSES.includes(b.status)) return res.status(400).json({ error: 'Unknown distro status.' });
+    if (b.releaseDate && !day(b.releaseDate)) return res.status(400).json({ error: 'Use a release date like 2026-06-03.' });
+    const title = b.title === undefined ? cur.title : str(b.title, 140);
+    if (!title) return res.status(400).json({ error: 'Enter the release title.' });
+    const { rows } = await pool.query(
+      `UPDATE distro_releases SET label_id = $2, title = $3, artist_name = $4, release_date = $5, isrc = $6,
+         status = $7, notes = $8, updated_at = now() WHERE id = $1 RETURNING *`,
+      [cur.id, isUuid(labelId) ? labelId : cur.label_id, title,
+        b.artistName === undefined ? cur.artist_name : str(b.artistName, 160),
+        b.releaseDate === undefined ? cur.release_date : day(b.releaseDate),
+        b.isrc === undefined ? cur.isrc : str(b.isrc, 20),
+        b.status === undefined ? cur.status : b.status,
+        b.notes === undefined ? cur.notes : str(b.notes, 1000)]);
+    res.json(distroOut(rows[0]));
+  }));
+
+  app.delete('/api/distro/releases/:id', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    const cur = (await pool.query('SELECT * FROM distro_releases WHERE id = $1', [req.params.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Distro release not found.' });
+    if (!canAdmin(auth, cur.label_id)) return res.status(403).json({ error: 'Admins of that label only.' });
+    await pool.query('DELETE FROM distro_releases WHERE id = $1', [cur.id]);
+    res.json({ ok: true });
+  }));
+
+  // Hand a release to Labelcaster. Change the path in Connection settings when Labelcaster shares its API docs.
+  app.post('/api/distro/releases/:id/push', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    const cur = (await pool.query('SELECT * FROM distro_releases WHERE id = $1', [req.params.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Distro release not found.' });
+    if (!canEdit(auth, cur.label_id)) return res.status(403).json({ error: 'You can only send releases of a label you run.' });
+    const cfg = await distroConfig();
+    if (!cfg.connected) return res.status(400).json({ error: 'Connect Labelcaster first in the connection box below.' });
+    const label = (await pool.query('SELECT * FROM labels WHERE id = $1', [cur.label_id])).rows[0];
+    const url = cfg.baseUrl + (cfg.releasesPath.startsWith('/') ? cfg.releasesPath : '/' + cfg.releasesPath);
+    let response: globalThis.Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
+        body: JSON.stringify({
+          title: cur.title, artist: cur.artist_name, label: label?.name || '', labelSlug: label?.slug || '',
+          releaseDate: cur.release_date || null, isrc: cur.isrc || null, notes: cur.notes || '',
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch (e: any) {
+      return res.status(502).json({ error: 'Could not reach Labelcaster at ' + cfg.baseUrl + ': ' + (e?.message || 'network error') });
+    }
+    const body: any = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return res.status(502).json({
+        error: 'Labelcaster refused the release (' + response.status + '): ' + (body?.error || body?.message || body?.detail || 'no details'),
+      });
+    }
+    const externalId = String(body.id || body.releaseId || body.release_id || '');
+    const externalUrl = String(body.url || body.distributionUrl || body.distribution_url || '');
+    const { rows } = await pool.query(
+      `UPDATE distro_releases SET status = 'Submitted', external_id = $2, external_url = $3, updated_at = now()
+       WHERE id = $1 RETURNING *`, [cur.id, externalId, externalUrl]);
+    res.json(distroOut(rows[0]));
   }));
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

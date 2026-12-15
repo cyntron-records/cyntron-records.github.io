@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Building2, Disc, LogOut, Menu, Music, Radio, Shield, Upload, User as UserIcon, Users, X } from 'lucide-react';
+import { isStaff, roleSummary } from '../roles';
 
 interface NavbarProps {
   currentTab: string;
@@ -21,7 +22,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user,
   const [stuck, setStuck] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
 
-  const items = user?.role === 'admin'
+  const items = isStaff(user)
     ? [...NAV, { id: 'manage', label: 'Label ops', icon: Building2 }, { id: 'admin', label: 'A&R Admin', icon: Shield }]
     : NAV;
 
@@ -79,7 +80,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user,
                 <span className="user__mark" aria-hidden="true">{user.name?.[0]?.toUpperCase() || 'U'}</span>
                 <span className="user__name">
                   {user.name}
-                  <small>{user.role}</small>
+                  <small>{roleSummary(user)}</small>
                 </span>
                 <button onClick={onLogout} className="icon-btn" aria-label="Log out" title="Log out">
                   <LogOut aria-hidden="true" />

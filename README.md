@@ -17,14 +17,40 @@ Artist photos go in `public/artists/` and are referenced from `data.ts`. The ori
 
 ## Label management platform
 
-Admins get a **Label ops** tab (`#/manage`) for running Cyntron Records and its four imprints: BS Records, PMSBF Records, Apex Media and Prism Records.
+Label staff get a **Label ops** tab (`#/manage`). It has one page per label, each with its own link: `#/manage/cyntron`, `#/manage/prism`, `#/manage/bs`, `#/manage/luxe`, `#/manage/project1`, `#/manage/pmsbf`, `#/manage/apex`, `#/manage/adx`, `#/manage/kx`.
 
-- **Imprint rail:** switch between the group view and a single label; every counter follows the selection.
-- **Release calendar:** add releases per imprint, move a release between labels, set the pipeline status (Planned, In production, Delivered, Scheduled, Released, On hold) and date.
-- **Roster:** add artists per imprint and move them between labels.
-- **Submissions:** route each demo from the public Demo Drop to the imprint that should handle it.
+`migrate()` seeds the labels (existing rows are never overwritten):
 
-All of it lives in Neon Postgres next to the existing tables. `migrate()` creates `labels`, `roster_artists` and `label_releases`, adds `demos.label_id`, and seeds the five labels plus the current public roster on first start — existing rows are never overwritten. Routes are admin-only: `GET /api/platform` and the `POST`/`PATCH`/`DELETE` endpoints under `/api/platform/artists`, `/api/platform/releases` and `/api/platform/labels/:id`. No new environment variables are needed on Render.
+| Slug | Name | Kind |
+|---|---|---|
+| `cyntron` | Cyntron Records | parent label, distro desk |
+| `prism` | Prism Records | sublabel |
+| `bs` | BS Records | sublabel |
+| `luxe` | LUXE FUNK | sublabel |
+| `pmsbf` | PMSBF Records | sublabel |
+| `apex` | Apex Media | sublabel |
+| `project1` | Project_1 | label |
+| `adx` | ADX Records | label |
+| `kx` | KX Records | label |
+
+Each label page has five areas: **Release calendar** (Tracker sheet rows or local Desk rows), **Roster**, **Submissions**, **Distribution** and **Team**. Staff controls follow the caller's roles: read-only for A&R on roster and calendar, edit for mods and admins, delete for admins only. The Cyntron Records page is the group view: Cyntron staff see every label there, and only Cyntron admins get the group **Team** tab.
+
+### Roles
+
+An account can hold several roles. Roles live in `user_roles` and are re-read on every request, so a change applies at once.
+
+- Creator roles (site-wide or per label): **artist**, **cover** (cover artist), **editor** (edits and clips).
+- Staff roles (always on one label): **a&r** (reviews and routes submissions), **mod** (releases, roster and distribution), **admin** (full control of the label, its team and its distro).
+
+Staff on Cyntron Records (admin, mod or A&R) see every label. Staff on another label see only their own label's data. The old `users.role = 'admin'` value still works and counts as a Cyntron admin. Roles are managed on the **Team** tab (`POST /api/team` with email, role and label; `DELETE /api/team/:id`). The account must have registered on the site first.
+
+### Distribution (Labelcaster)
+
+The **Distribution** tab is a queue per label (`distro_releases`): title, artist, date, ISRC, notes and a status (Draft, Ready, Submitted, Live, Rejected). A Cyntron admin can save the Labelcaster API URL, key and releases path in the connection box, or set `LABELCASTER_API_URL` and `LABELCASTER_API_KEY` on Render. The key is never sent back to the browser, only its last four characters. With no connection saved, the queue still works and the send button stays off.
+
+**Send to Labelcaster** (`POST /api/distro/releases/:id/push`) POSTs the release as JSON to `<API URL><releases path>` with `Authorization: Bearer <key>` and marks the row **Submitted**. Labelcaster publishes no API documentation yet, so adjust the path and the payload in `server.ts` when they share the endpoint.
+
+Routes: `GET /api/platform` (labels, roster, releases and team scoped to the caller), `GET/PUT/DELETE /api/distro/config`, `GET /api/distro`, `POST /api/distro/releases`, `PATCH`/`DELETE /api/distro/releases/:id`, `POST /api/distro/releases/:id/push`, `POST /api/team`, `DELETE /api/team/:id`, plus the existing platform routes.
 
 The public site still renders from `src/data.ts`; the platform is the internal operations record, so publishing a release on the site stays a deliberate content edit.
 
@@ -41,7 +67,7 @@ The release calendar opens on **Tracker**, which reads the Google Sheets tracker
    ```sql
    UPDATE users SET role = 'admin' WHERE lower(email) = 'you@example.com';
    ```
-   Sign out and back in. The **A&R Admin** tab appears.
+   Sign out and back in. The **Label ops** and **A&R Admin** tabs appear. This value counts as a Cyntron admin and sees every label. To give anyone a role without SQL, use **Label ops > Team**.
 
 There is deliberately no way to become admin from the site itself.
 
