@@ -8,6 +8,10 @@ Everything public lives in `src/data.ts`: label copy, stats, artists and release
 
 Artist photos go in `public/artists/` and are referenced from `data.ts`. The original standalone artist pages are kept in `public/legacy/` for reference. The old URLs (`/d4ntrix/`, `/softmap/`, ...) redirect to the new artist pages.
 
+## CyntrolVS page
+
+The CyntrolVS product site lives in `public/cyntrolvs/`. Vite copies `public/` into `dist/` on build, so the same GitHub Pages workflow publishes it at `/cyntrolvs/` (the top bar links to it). To edit its text, media, brand tickets or download link, edit the files inside `public/cyntrolvs/` — see `public/cyntrolvs/README.md`. Do not edit `dist/cyntrolvs/` by hand; it is rebuilt.
+
 ## Architecture
 
 - **Frontend:** this Vite app on GitHub Pages.

@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CyntrolVS — Visuals that move with the beat | Cyntron Records</title>
+  <meta name="description" content="CyntrolVS is the 4-layer visualizer editor for music: beat-reactive effects, bubble lens intro, listen-on-all-platforms outro and frame-exact exports in 16:9, 1:1 and 9:16. Free for Windows.">
+  <meta name="theme-color" content="#0c0d10">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <meta property="og:title" content="CyntrolVS — Visuals that move with the beat">
+  <meta property="og:description" content="The 4-layer visualizer editor built for music. Beat-reactive effects, bubble intro, platform outro and vertical exports. By Cyntron Records.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/img/og-cyntrolvs.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Barlow+Condensed:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script>document.documentElement.classList.add('reveal-js');</script>
+</head>
+<body class="home">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-windows" viewBox="0 0 24 24"><path d="M4 4.5 11 3.5v8H4zM12.5 3.3 20 2.2v9.3h-7.5zM4 12.5h7v8L4 19.5zM12.5 12.5H20v9.3l-7.5-1.1z" fill="currentColor" stroke="none"/></symbol>
+  </svg>
+
+  <div class="scroll-progress" aria-hidden="true"><i id="scrollBar"></i></div>
+
+  <header class="site-header" id="siteHeader">
+    <div class="wrap nav">
+      <a href="#top" class="brand" aria-label="CyntrolVS — home">
+        <img class="brand__mark" src="assets/img/mark.svg" alt="" width="34" height="34">
+        <span class="brand__word">Cyntrol<b>VS</b><small class="brand__sub">BY CYNTRON RECORDS</small></span>
+      </a>
+      <nav class="nav__links" aria-label="Main">
+        <a class="nav-link" href="#showreel">Showreel</a>
+        <a class="nav-link" href="#layers">Layers</a>
+        <a class="nav-link" href="#reaction">Beat sync</a>
+        <a class="nav-link" href="#effects">Intro &amp; outro</a>
+        <a class="nav-link" href="#gallery">Gallery</a>
+        <a class="nav-link" href="#brands">Brands</a>
+      </nav>
+      <div class="nav__actions">
+        <a class="nav__parent" href="https://cyntron-records.github.io/" target="_blank" rel="noopener" data-link="cyntron" title="Open the Cyntron Records main site">Cyntron Records <svg class="ico"><use href="#i-up-right"/></svg></a>
+        <a class="btn btn--accent btn--sm" href="#download"><svg class="ico"><use href="#i-download"/></svg> Download</a>
+        <button class="icon-btn menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu">
+          <svg class="ico ico--menu"><use href="#i-menu"/></svg>
+          <svg class="ico ico--close"><use href="#i-close"/></svg>
+        </button>
+      </div>
+    </div>
+    <nav class="nav-sheet" id="mobile-menu" aria-label="Mobile" hidden>
+      <a href="#showreel">Showreel</a>
+      <a href="#layers">Layers</a>
+      <a href="#reaction">Beat sync</a>
+      <a href="#effects">Intro &amp; outro</a>
+      <a href="#gallery">Gallery</a>
+      <a href="#brands">Brands</a>
+      <a href="#faq">FAQ</a>
+      <a href="#download" class="nav-sheet__cta">Download CyntrolVS</a>
+      <a href="https://cyntron-records.github.io/" target="_blank" rel="noopener" data-link="cyntron" class="nav-sheet__parent">Back to Cyntron Records <svg class="ico"><use href="#i-up-right"/></svg></a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- ============ HERO ============ -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero__bg" aria-hidden="true"></div>
+      <div class="wrap hero__grid">
+        <div class="hero__copy">
+          <p class="eyebrow"><span class="eyebrow__pulse" aria-hidden="true"></span> Visualizer editor · Version 1.0</p>
+          <h1 class="hero__title" id="hero-title">
+            <span class="hero-line"><span>Visuals</span></span>
+            <span class="hero-line"><span>that move</span></span>
+            <span class="hero-line"><span>with the <em>beat.</em></span></span>
+          </h1>
+          <p class="hero__lede">CyntrolVS turns a track and a few clips into a finished visualizer. Stack four layers, let the beat drive the motion, and export a vertical or widescreen video — all in one desktop app.</p>
+          <div class="hero__actions">
+            <a class="btn btn--accent btn--lg" href="#download" data-download><svg class="ico"><use href="#i-download"/></svg> <span data-download-label>Download for Windows</span></a>
+            <a class="btn btn--ghost btn--lg" href="#showreel"><svg class="ico"><use href="#i-play"/></svg> Watch the showreel</a>
+          </div>
+          <ul class="hero__meta" aria-label="Highlights">
+            <li>4-layer compositor</li>
+            <li>Beat-reactive</li>
+            <li>Vertical &amp; 16:9</li>
+            <li>Bundled FFmpeg</li>
+          </ul>
+          <div class="hero__proof">
+            <div class="avatar-stack" aria-hidden="true">
+              <span>B1</span><span>B2</span><span>B3</span><span>B4</span><span>+19</span>
+            </div>
+            <p><b><span data-brand-count>23</span> brands &amp; creators</b> already run their visuals on CyntrolVS. <a href="#brands" class="text-link">See the wall <svg class="ico"><use href="#i-arrow"/></svg></a></p>
+          </div>
+        </div>
+
+        <div class="hero__stage" id="heroStage" aria-hidden="true">
+          <div class="hero-orbit orbit-a"></div>
+          <div class="hero-orbit orbit-b"></div>
+          <div class="stage">
+            <div class="stage__inner" id="heroTilt">
+              <div class="editor-card">
+                <div class="editor-card__bar">
+                  <span class="ec-brand">CyntrolVS</span>
+                  <span class="ec-pill">Load audio</span>
+                  <span class="ec-file">vem-cantante.mp3</span>
+                  <span class="ec-spacer"></span>
+                  <span class="ec-pill">Settings</span>
+                  <span class="ec-pill">Save</span>
+                </div>
+                <div class="editor-card__body">
+                  <div class="ec-panel">
+                    <div class="ec-tabs"><span class="on">Layers</span><span>Reaction</span><span>Effects</span><span>Export</span></div>
+                    <div class="ec-card">
+                      <div class="ec-card__head"><b>Text + Character</b><small>character.mp4</small></div>
+                      <div class="ec-row"><span>Blend</span><i class="ec-select">Screen</i></div>
+                      <div class="ec-row"><span>Size</span><i class="ec-slider"><b style="--v:52%"></b></i><em>0.100</em></div>
+                      <div class="ec-row"><span>Outline</span><i class="ec-slider"><b style="--v:33%"></b></i><em>4.0 px</em></div>
+                      <div class="ec-row"><span>Glow</span><i class="ec-slider"><b style="--v:42%"></b></i><em>16</em></div>
+                      <div class="ec-row"><span>Wave</span><i class="ec-check">✓ Ripple</i><em>12 px</em></div>
+                    </div>
+                    <div class="ec-card ec-card--sm">
+                      <div class="ec-card__head"><b>3D Particles</b><small>particles.mp4</small></div>
+                      <div class="ec-row"><span>Blend</span><i class="ec-select">Screen</i></div>
+                      <div class="ec-row"><span>Opacity</span><i class="ec-slider"><b style="--v:85%"></b></i><em>0.85</em></div>
+                    </div>
+                    <div class="ec-card ec-card--sm">
+                      <div class="ec-card__head"><b>Lines</b><small>lines.mp4</small></div>
+                      <div class="ec-row"><span>Opacity</span><i class="ec-slider"><b style="--v:100%"></b></i><em>1.00</em></div>
+                    </div>
+                  </div>
+                  <div class="ec-preview">
+                    <svg class="ec-topo" viewBox="0 0 640 420" preserveAspectRatio="none">
+                      <path d="M-20 70 C 90 20, 150 130, 260 86 S 470 24, 660 92" />
+                      <path d="M-20 126 C 100 70, 190 176, 310 132 S 510 74, 660 142" />
+                      <path d="M-20 186 C 110 128, 180 232, 300 190 S 520 140, 660 198" />
+                      <path d="M-20 244 C 90 200, 210 286, 330 244 S 520 200, 660 262" />
+                      <path d="M-20 298 C 110 250, 170 340, 290 300 S 520 262, 660 316" />
+                      <path d="M-20 352 C 80 320, 210 390, 340 356 S 540 320, 660 372" />
+                    </svg>
+                    <span class="ec-badge"><i></i> Live preview</span>
+                    <div class="ec-title"><small>SUPER SLOWED</small><strong>VEM CANTANTE</strong></div>
+                    <div class="ec-eq" id="heroEq"></div>
+                  </div>
+                </div>
+                <div class="editor-card__foot">
+                  <span class="ec-play"><svg class="ico"><use href="#i-play"/></svg></span>
+                  <span class="ec-time">0:12.4 / 0:30.0</span>
+                  <div class="ec-timeline" id="heroTimeline"></div>
+                </div>
+              </div>
+
+              <div class="float-chip fc-1"><span class="fc-ico">01</span><div><b>Background</b><small>Bounce loop</small></div></div>
+              <div class="float-chip fc-2"><span class="fc-ico">02</span><div><b>Lines</b><small>Screen · Recolor</small></div></div>
+              <div class="float-chip fc-3"><span class="fc-ico">03</span><div><b>3D Particles</b><small>Screen blend</small></div></div>
+              <div class="float-chip fc-4"><span class="fc-ico">04</span><div><b>Text + Character</b><small>Beat glow · Ripple</small></div></div>
+              <div class="float-note fn-1"><span class="fn-bars"><i></i><i></i><i></i><i></i></span><div><b>128 BPM</b><small>Beat detected</small></div></div>
+              <div class="float-note fn-2"><span class="fn-ring"></span><div><b>Export ready</b><small>1080 × 1920 · 30 fps</small></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wrap">
+        <div class="stats" id="statsRow">
+          <div class="stat" data-reveal><span class="stat__idx">01</span><strong class="stat__num" data-count="4">4</strong><span class="stat__label">Layers in one clean stack</span></div>
+          <div class="stat" data-reveal style="--i:1"><span class="stat__idx">02</span><strong class="stat__num" data-count="6">6</strong><span class="stat__label">Beat-driven reaction tools</span></div>
+          <div class="stat" data-reveal style="--i:2"><span class="stat__idx">03</span><strong class="stat__num" data-count="4">4</strong><span class="stat__label">Canvas formats: 16:9, 1:1, 9:16</span></div>
+          <div class="stat" data-reveal style="--i:3"><span class="stat__idx">04</span><strong class="stat__num">24<span>/</span>30<span>/</span>60</strong><span class="stat__label">FPS export, frame-exact</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ BRAND TICKETS ============ -->
+    <section class="brands" id="brands" aria-labelledby="brands-title">
+      <div class="brands__glow" aria-hidden="true"></div>
+      <div class="wrap brands__head">
+        <div data-reveal>
+          <p class="eyebrow eyebrow--light">Used by <span data-brand-count>23</span> brands &amp; creators</p>
+          <h2 class="h2 h2--light" id="brands-title">In good company<span class="dot-accent">.</span></h2>
+        </div>
+        <p class="brands__desc" data-reveal style="--i:1">Labels, editors and artists use CyntrolVS to turn every drop into a visual that stops the scroll. <span class="brands__count"><b data-brand-count>23</b> tickets on the rail</span></p>
+      </div>
+      <div class="tickets" id="ticketRail" role="region" aria-label="Brands using CyntrolVS" tabindex="0">
+        <div class="tickets__track" id="ticketTrack">
+          <noscript><p class="tickets__fallback">23 brands and creators use CyntrolVS. Enable JavaScript to see the scrolling ticket rail.</p></noscript>
+        </div>
+      </div>
+      <div class="wrap brands__foot">
+        <p><span class="status-dot" aria-hidden="true"></span> Hover or tap to pause · <span data-brand-count>23</span> brands on the rail</p>
+        <p class="brands__foot-hint ph-only">Edit <span class="mono-chip mono-chip--dark">js/config.js</span> to add names, links and logos</p>
+      </div>
+    </section>
+
+    <!-- ============ SHOWREEL ============ -->
+    <section class="section showreel" id="showreel">
+      <div class="wrap">
+        <div class="section-head" data-reveal>
+          <div>
+            <p class="eyebrow">The showreel</p>
+            <h2 class="h2">Press play. <em>Feel the beat.</em></h2>
+          </div>
+          <p class="section-head__aside">Bubble lens intro, beat-reactive text, then the listen-on-all-platforms outro. Press play to see the full ten-second flow.</p>
+        </div>
+        <div class="reel" data-reveal id="reel">
+          <div class="reel__frame">
+            <video id="showreelVideo" poster="assets/video/showreel-poster.jpg" preload="none" playsinline data-showreel aria-label="CyntrolVS showreel">
+              <source src="assets/video/showreel.mp4" type="video/mp4">
+            </video>
+            <span class="reel__tag">Showreel · 16:9</span>
+            <span class="reel__tag reel__tag--right ph-only">Placeholder video</span>
+            <button class="reel__play" id="showreelPlay" type="button" aria-label="Play showreel">
+              <span class="reel__play-btn"><svg class="ico"><use href="#i-play"/></svg></span>
+              <span class="reel__play-text"><b>Play showreel</b><small id="reelHint">0:10 · replace assets/video/showreel.mp4</small></span>
+            </button>
+          </div>
+          <div class="reel__strip">
+            <div class="reel__step"><span>00:00</span><b>Bubble lens intro</b><small>A fisheye bubble grows from the centre, then melts into the full frame.</small></div>
+            <div class="reel__step"><span>00:02</span><b>Beat-driven layers</b><small>Lines, titles and glow move with the low end of the track.</small></div>
+            <div class="reel__step"><span>00:08</span><b>Outro to black</b><small>Blur, three lines, four icons, fade out. Done.</small></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ LAYERS ============ -->
+    <section class="section section--tint layers" id="layers">
+      <div class="wrap">
+        <div class="section-head" data-reveal>
+          <div>
+            <p class="eyebrow">The layer stack</p>
+            <h2 class="h2">Four layers. <em>One clean stack.</em></h2>
+          </div>
+          <p class="section-head__aside">Everything composites in the order you expect. Pick a layer to see what it does — or move your pointer over the stack to look around it.</p>
+        </div>
+        <div class="layers__grid">
+          <div class="stack-scene" id="stackScene" data-reveal>
+            <div class="stack3d" id="layerStack" aria-hidden="true">
+              <div class="stack3d__plate" data-layer-plate="0" style="--i:0;--c:#ff3b4f"><span>01</span><b>Background</b><small>Image or video</small></div>
+              <div class="stack3d__plate" data-layer-plate="1" style="--i:1;--c:#ff7a59"><span>02</span><b>Lines</b><small>Screen blend · Recolor</small></div>
+              <div class="stack3d__plate" data-layer-plate="2" style="--i:2;--c:#ffb24d"><span>03</span><b>3D Particles</b><small>Depth &amp; energy</small></div>
+              <div class="stack3d__plate is-active" data-layer-plate="3" style="--i:3;--c:#ff5b6e"><span>04</span><b>Text + Character</b><small>Your hero layer</small></div>
+              <div class="stack3d__shadow"></div>
+            </div>
+            <div class="stack-scene__hint"><span class="hint-dot"></span> Move to tilt · choose a layer to inspect</div>
+          </div>
+          <div class="layers__side" data-reveal style="--i:1">
+            <div class="layer-picker" role="group" aria-label="Layers">
+              <button class="layer-tab" type="button" aria-pressed="false" data-layer="0"><span>01</span><b>Background</b><small>Image or video, bounce loop, color correction</small></button>
+              <button class="layer-tab" type="button" aria-pressed="false" data-layer="1"><span>02</span><b>Lines</b><small>Screen blend, recolor, bass opacity pulse</small></button>
+              <button class="layer-tab" type="button" aria-pressed="false" data-layer="2"><span>03</span><b>3D Particles</b><small>Extra depth, add or screen blend</small></button>
+              <button class="layer-tab is-active" type="button" aria-pressed="true" data-layer="3"><span>04</span><b>Text + Character</b><small>Fonts, glow, ripple, green screen, beat glow</small></button>
+            </div>
+            <div class="layer-detail" id="layerDetail" role="region" aria-label="Layer details" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="mini-features">
+          <div class="mini-feature" data-reveal><span class="mini-feature__ico">A</span><h3>Color correction built in</h3><p>Brightness, contrast, saturation, RGB multiply and RGB add — available on the background and character layers.</p></div>
+          <div class="mini-feature" data-reveal style="--i:1"><span class="mini-feature__ico">B</span><h3>Green screen removal</h3><p>Similarity, edge blend and a key color picker pull the character cleanly out of any green clip.</p></div>
+          <div class="mini-feature" data-reveal style="--i:2"><span class="mini-feature__ico">C</span><h3>Text that moves</h3><p>Pick a font, outline, glow, ripple or wave — and let the wave react to the audio while you type.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ REACTION ============ -->
+    <section class="section section--dark reaction" id="reaction">
+      <div class="wrap">
+        <div class="section-head" data-reveal>
+          <div>
+            <p class="eyebrow eyebrow--light">The reaction engine</p>
+            <h2 class="h2 h2--light">Built to hit <em>on the beat.</em></h2>
+          </div>
+          <p class="section-head__aside section-head__aside--light">Load your track and CyntrolVS reads the bass. Six tools turn that energy into motion, with sensitivity and threshold controls so quiet parts stay quiet.</p>
+        </div>
+        <div class="beat__grid">
+          <div class="beat-monitor" data-reveal>
+            <div class="beat-monitor__top"><span class="live-dot">Live simulation</span><span class="mono">128 BPM · Bass drive</span></div>
+            <div class="beat-monitor__stage" id="beatStage">
+              <svg class="bm-topo" viewBox="0 0 640 400" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M-20 82 C 110 26, 175 142, 290 94 S 500 30, 665 104" />
+                <path d="M-20 148 C 115 84, 190 198, 320 148 S 520 86, 665 166" />
+                <path d="M-20 216 C 100 160, 204 262, 330 218 S 524 168, 665 232" />
+                <path d="M-20 286 C 120 228, 184 336, 310 294 S 520 248, 665 312" />
+                <path d="M-20 346 C 95 306, 214 380, 346 350 S 540 312, 665 366" />
+              </svg>
+              <div class="bm-rings" aria-hidden="true"><i></i><i></i><i></i></div>
+              <span class="bm-tag">Reaction preview</span>
+              <div class="bm-title"><small>SUPER SLOWED</small><strong>VEM CANTANTE</strong></div>
+            </div>
+            <div class="beat-monitor__bars" id="beatBars" aria-hidden="true"></div>
+            <div class="beat-monitor__foot">
+              <div>
+                <label class="slider-label" for="sensRange">Sensitivity <b id="sensVal">1.60</b></label>
+                <input id="sensRange" type="range" min="0.5" max="3" step="0.01" value="1.6">
+              </div>
+              <div>
+                <label class="slider-label" for="thrRange">Threshold <b id="thrVal">0.40</b></label>
+                <input id="thrRange" type="range" min="0" max="0.8" step="0.01" value="0.4">
+              </div>
+            </div>
+          </div>
+          <div class="beat__cards">
+            <article class="fx-card tilt" data-reveal><span class="fx-card__num">01</span><h3>Lines opacity pulse</h3><p>The line layer breathes with the low end. Drive it from bass or the full mix, then dial in the release.</p></article>
+            <article class="fx-card tilt" data-reveal style="--i:1"><span class="fx-card__num">02</span><h3>Zoom pulse</h3><p>A small push on every hit. Up to 0.25 zoom, with its own drive source, release and amount.</p></article>
+            <article class="fx-card tilt" data-reveal style="--i:2"><span class="fx-card__num">03</span><h3>Camera shake</h3><p>Amount, rotation, speed, jitter and beat boost for movement that feels alive, not random.</p></article>
+            <article class="fx-card tilt" data-reveal style="--i:3"><span class="fx-card__num">04</span><h3>Bass tremor</h3><p>Smooth movement driven by the bass, with rotation, motion blur and a motion intensifier.</p></article>
+            <article class="fx-card tilt" data-reveal style="--i:4"><span class="fx-card__num">05</span><h3>Beat bloom</h3><p>A soft light glow across the frame. Keep it steady, or let it pulse with every beat.</p></article>
+            <article class="fx-card tilt" data-reveal style="--i:5"><span class="fx-card__num">06</span><h3>Beat flash</h3><p>A brief overexposure at the start of each beat, softened with motion blur and an intensifier.</p></article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ INTRO & OUTRO ============ -->
+    <section class="section effects" id="effects">
+      <div class="wrap">
+        <div class="section-head" data-reveal>
+          <div>
+            <p class="eyebrow">Intro &amp; outro</p>
+            <h2 class="h2">Start with a bubble. <em>End on a high.</em></h2>
+          </div>
+          <p class="section-head__aside">Two signature effects, tuned with sliders and a replay button. No keyframes, no timeline gymnastics — just press replay until it feels right.</p>
+        </div>
+        <div class="fx-demos">
+          <article class="fx-demo" data-reveal>
+            <div class="fx-demo__stage bubble-demo" id="bubbleDemo">
+              <div class="bubble-demo__scene">
+                <svg class="demo-topo" viewBox="0 0 640 400" preserveAspectRatio="none" aria-hidden="true">
+                  <path d="M-20 82 C 110 26, 175 142, 290 94 S 500 30, 665 104" />
+                  <path d="M-20 156 C 115 92, 190 206, 320 156 S 520 94, 665 174" />
+                  <path d="M-20 228 C 100 172, 204 274, 330 230 S 524 180, 665 244" />
+                  <path d="M-20 304 C 120 246, 184 354, 310 312 S 520 266, 665 330" />
+                </svg>
+                <div class="bubble-demo__waves" aria-hidden="true"><i></i><i></i><i></i></div>
+                <div class="bubble-demo__title"><small>SUPER SLOWED</small><strong>VEM CANTANTE</strong></div>
+              </div>
+              <span class="bubble-demo__kicker">Bubble lens intro</span>
+              <div class="bubble-demo__lens" aria-hidden="true"></div>
+              <div class="bubble-demo__vignette" aria-hidden="true"></div>
+              <span class="demo-badge">Demo · loops</span>
+            </div>
+            <div class="fx-demo__body">
+              <div class="fx-demo__title-row">
+                <h3>Bubble lens intro</h3>
+                <button class="btn btn--tiny btn--ghost" type="button" data-replay="bubbleDemo"><svg class="ico"><use href="#i-replay"/></svg> Replay</button>
+              </div>
+              <p>A fisheye bubble grows from the centre, shows a magnified hit of the video, then melts into the full frame. Keep the outside black like CapCut, or show the video from the start.</p>
+              <ul class="chips"><li>Start point</li><li>Speed</li><li>Strength</li><li>Centre X / Y</li><li>Delay</li><li>Outside: black or video</li></ul>
+              <p class="fx-demo__note">App controls: start point, speed, delay, strength, centre X / Y, outside bubble and a replay-from-start button.</p>
+            </div>
+          </article>
+          <article class="fx-demo" data-reveal style="--i:1">
+            <div class="fx-demo__stage outro-demo" id="outroDemo">
+              <div class="outro-demo__scene" aria-hidden="true"></div>
+              <div class="outro-demo__content">
+                <span style="--i:0">LISTEN</span>
+                <span style="--i:1">ON ALL</span>
+                <span style="--i:2">PLATFORMS</span>
+                <div class="outro-demo__icons" aria-hidden="true">
+                  <i style="--i:0"><svg class="ico"><use href="#i-play"/></svg></i>
+                  <i style="--i:1">♫</i>
+                  <i style="--i:2">◎</i>
+                  <i style="--i:3">☁</i>
+                </div>
+              </div>
+              <div class="outro-demo__fade" aria-hidden="true"></div>
+              <span class="demo-badge">Demo · loops</span>
+            </div>
+            <div class="fx-demo__body">
+              <div class="fx-demo__title-row">
+                <h3>Outro · listen on all platforms</h3>
+                <button class="btn btn--tiny btn--ghost" type="button" data-replay="outroDemo"><svg class="ico"><use href="#i-replay"/></svg> Replay</button>
+              </div>
+              <p>Near the end, the scene blurs and dims. Three lines of text pop in, four icons land underneath, then everything fades to black. Default look: Poppins with <b>LISTEN / ON ALL / PLATFORMS</b>.</p>
+              <ul class="chips"><li>Length 2–20 s</li><li>Blur · Dim · Zoom</li><li>Font &amp; letter height</li><li>Line spacing</li><li>Icon size &amp; height</li></ul>
+              <p class="fx-demo__note">Icons: drop four square PNGs in <span class="mono-chip">assets/outro/</span> as icon1.png to icon4.png.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ GALLERY ============ -->
+    <section class="section section--tint gallery" id="gallery">
+      <div class="wrap">
+        <div class="section-head" data-reveal>
+          <div>
+            <p class="eyebrow">Screenshots &amp; clips</p>
+            <h2 class="h2">A look around <em>the editor.</em></h2>
+          </div>
+          <p class="section-head__aside">Six views of the editor and three vertical edits. Click any screenshot to open the full-size view. <span class="ph-only">Placeholder files: swap the images in <span class="mono-chip">assets/screenshots</span> and the clips in <span class="mono-chip">assets/video</span>, keeping the names.</span></p>
+        </div>
+
+        <div class="clips" id="clipsGrid" aria-label="Vertical clips"></div>
+        <div class="shots" id="shotsGrid" aria-label="Screenshots"></div>
+      </div>
+    </section>
+
+    <!-- ============ EXPORT ============ -->
+    <section class="section section--dark export" id="export">
+      <div class="wrap">
+        <div class="export__grid">
+          <div data-reveal>
+            <p class="eyebrow eyebrow--light">Export</p>
+            <h2 class="h2 h2--light">Every canvas. <em>Frame-exact.</em></h2>
+            <p class="export__lede">Pick the format, frame rate and encode speed. CyntrolVS renders offline, frame by frame, to H.264 + AAC MP4. The bundled FFmpeg and ffprobe do the heavy lifting, so nothing else needs installing.</p>
+            <dl class="export__specs">
+              <div><dt>Canvas</dt><dd>1920 × 1080 · 1280 × 720 · 1080 × 1920 · 1080 × 1080</dd></div>
+              <div><dt>Frame rate</dt><dd>24 · 30 · 60 fps</dd></div>
+              <div><dt>Encode</dt><dd>Fast · Balanced · Best quality, CRF 12–28</dd></div>
+              <div><dt>Preview</dt><dd>Half / quarter / full res, hardware decode, proxies</dd></div>
+            </dl>
+            <a class="btn btn--light" href="#download"><svg class="ico"><use href="#i-download"/></svg> Get CyntrolVS</a>
+          </div>
+          <div class="canvas-picker tilt" data-reveal id="canvasPicker" style="--i:1">
+            <div class="canvas-picker__tabs" role="group" aria-label="Canvas format">
+              <button class="is-active" type="button" data-canvas="16 / 9" data-height="230" data-label="1920 × 1080" aria-pressed="true">16:9</button>
+              <button type="button" data-canvas="9 / 16" data-height="252" data-label="1080 × 1920" aria-pressed="false">9:16</button>
+              <button type="button" data-canvas="1 / 1" data-height="236" data-label="1080 × 1080" aria-pressed="false">1:1</button>
+              <button type="button" data-canvas="16 / 9" data-height="230" data-label="1280 × 720" aria-pressed="false">720p</button>
+            </div>
+            <div class="canvas-picker__stage">
+              <div class="canvas-frame" id="canvasFrame">
+                <div class="canvas-frame__scene">
+                  <svg class="demo-topo" viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M-10 66 C 70 22, 120 110, 210 74 S 330 28, 420 84" />
+                    <path d="M-10 126 C 76 76, 130 160, 220 126 S 340 82, 420 140" />
+                    <path d="M-10 188 C 60 150, 140 214, 230 186 S 340 152, 420 202" />
+                    <path d="M-10 244 C 74 214, 128 268, 232 246 S 340 218, 420 262" />
+                  </svg>
+                  <div class="canvas-frame__title"><span>SUPER SLOWED</span><strong>NIGHT DRIVE</strong></div>
+                  <div class="canvas-frame__eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                  <span class="canvas-frame__size" id="canvasLabel">1920 × 1080</span>
+                </div>
+              </div>
+            </div>
+            <div class="canvas-picker__foot"><span class="live-dot">Format preview</span><span class="mono" id="canvasFps">30 fps · CRF 22</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ FAQ + WHAT'S NEW ============ -->
+    <section class="section faq" id="faq">
+      <div class="wrap faq__grid">
+        <div data-reveal>
+          <p class="eyebrow">Good to know</p>
+          <h2 class="h2">Questions, <em>answered.</em></h2>
+          <div class="accordion" id="faqAccordion">
+            <details open><summary>Is CyntrolVS free?</summary><p>Yes. Download CyntrolVS 1.0 for Windows, install it and start making visuals. No subscription and no watermark.</p></details>
+            <details><summary>What do I need to run it?</summary><p>Windows 10 or 11 (64-bit), 4 cores or better, 8 GB RAM recommended and any GPU with OpenGL 3.0. FFmpeg and ffprobe come with the installer.</p></details>
+            <details><summary>Does it export vertical videos?</summary><p>Yes. Pick 1080 × 1920 (vertical), 1080 × 1080 (square) or 16:9 in the Export tab, then choose 24, 30 or 60 fps. Export length follows your audio, or the manual length slider when there is no audio.</p></details>
+            <details><summary>Can I use my own outro text, font and icons?</summary><p>Yes. The Outro card takes three lines of text, any TTF or OTF font and four square PNG icons. Put your icons in assets/outro/ as icon1.png through icon4.png. The default font is Poppins.</p></details>
+            <details><summary>Do my old Cyntrol projects still open?</summary><p>Yes. CyntrolVS keeps the Cyntrol project format: old files load with their legacy outro size mapped automatically, and new saves keep the same 16-token outro line plus optional extra data.</p></details>
+            <details><summary>Where are my projects saved?</summary><p>In Documents / CyntrolVS Projects. The project home screen lists them with preview cards, and you can create, rename or delete projects from there.</p></details>
+          </div>
+        </div>
+        <aside class="whatsnew" data-reveal style="--i:1">
+          <p class="eyebrow">Release notes</p>
+          <div class="whatsnew__card">
+            <div class="whatsnew__head"><span class="version-badge">v1.0</span><span class="mono">Current release</span></div>
+            <h3>Everything you need for a release visual.</h3>
+            <ul class="checks">
+              <li><svg class="ico"><use href="#i-check"/></svg>New Outro card: blur, text, four icons, fade to black</li>
+              <li><svg class="ico"><use href="#i-check"/></svg>Bubble lens intro with replay and free placement</li>
+              <li><svg class="ico"><use href="#i-check"/></svg>Six beat-reactive tools with bass or full-mix drive</li>
+              <li><svg class="ico"><use href="#i-check"/></svg>Defaults tuned for speed: 720p, 30 fps, CRF 22, Balanced</li>
+              <li><svg class="ico"><use href="#i-check"/></svg>Project home with preview cards and safe delete</li>
+              <li><svg class="ico"><use href="#i-check"/></svg>Preview proxies, hardware decoding and a 60 fps preview option</li>
+            </ul>
+            <a class="btn btn--text" href="press.html">Open press kit &amp; changelog <svg class="ico"><use href="#i-arrow"/></svg></a>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ============ DOWNLOAD CTA ============ -->
+    <section class="cta" id="download" aria-labelledby="cta-title">
+      <span class="cta__word" aria-hidden="true">VS</span>
+      <div class="wrap cta__inner">
+        <div data-reveal>
+          <p class="eyebrow eyebrow--light">Download CyntrolVS 1.0</p>
+          <h2 class="cta__title" id="cta-title">Your next drop<br>deserves a visual.</h2>
+          <p class="cta__copy">Free for Windows 10 and 11. One installer with every asset inside. Make your first visual tonight.</p>
+          <div class="cta__actions">
+            <a class="btn btn--accent btn--lg" href="downloads/CyntrolVS-Setup.exe" data-download><svg class="ico"><use href="#i-download"/></svg> <span data-download-label>Download for Windows</span></a>
+            <a class="btn btn--outline-light btn--lg" href="#showreel"><svg class="ico"><use href="#i-play"/></svg> Watch the showreel</a>
+          </div>
+          <p class="cta__note" data-download-note>Version 1.0 · 420 MB · Windows 10 / 11, 64-bit</p>
+        </div>
+        <div class="cta__aside" data-reveal style="--i:1">
+          <div class="app-tile">
+            <img src="assets/img/app-icon.png" width="56" height="56" alt="CyntrolVS app icon" loading="lazy">
+            <div><b>CyntrolVS 1.0</b><small>Windows desktop app · x64</small></div>
+          </div>
+          <dl class="req" id="reqList"></dl>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer__main">
+      <div class="footer__brand">
+        <a class="brand brand--footer" href="#top" aria-label="CyntrolVS — back to top">
+          <img class="brand__mark" src="assets/img/mark.svg" alt="" width="34" height="34">
+          <span class="brand__word">Cyntrol<b>VS</b><small class="brand__sub">BY CYNTRON RECORDS</small></span>
+        </a>
+        <p>The visualizer editor for artists, editors and labels. Built by the team behind <a href="https://cyntron-records.github.io/" data-link="cyntron" target="_blank" rel="noopener">Cyntron Records</a>.</p>
+        <div class="footer__socials">
+          <a href="https://discord.gg/C9TgWUKtp7" data-link="discord" target="_blank" rel="noopener">Discord <svg class="ico"><use href="#i-up-right"/></svg></a>
+          <a href="https://www.youtube.com/@CyntronRecords" data-link="youtube" target="_blank" rel="noopener">YouTube <svg class="ico"><use href="#i-up-right"/></svg></a>
+          <a href="https://www.instagram.com/prodby.softmap/" data-link="instagram" target="_blank" rel="noopener">Instagram <svg class="ico"><use href="#i-up-right"/></svg></a>
+        </div>
+      </div>
+      <div class="footer__col">
+        <h2>Explore</h2>
+        <a href="#showreel">Showreel</a>
+        <a href="#layers">Layers</a>
+        <a href="#reaction">Beat sync</a>
+        <a href="#effects">Intro &amp; outro</a>
+        <a href="#gallery">Gallery</a>
+      </div>
+      <div class="footer__col">
+        <h2>More</h2>
+        <a href="#brands">Brands</a>
+        <a href="#export">Export</a>
+        <a href="#faq">FAQ</a>
+        <a href="press.html">Press kit &amp; changelog</a>
+        <a href="https://cyntron-records.github.io/" data-link="cyntron" target="_blank" rel="noopener">Cyntron Records <svg class="ico"><use href="#i-up-right"/></svg></a>
+      </div>
+    </div>
+    <div class="wrap footer__bottom">
+      <span>© <span id="year">2026</span> Cyntron Records · CyntrolVS 1.0</span>
+      <span>Made for independent artists</span>
+      <span class="ph-only">Placeholder media ready to replace</span>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview" hidden>
+    <button class="lightbox__close" type="button" aria-label="Close preview"><svg class="ico"><use href="#i-close"/></svg></button>
+    <figure><img id="lightboxImg" src="" alt=""><figcaption id="lightboxCap"></figcaption></figure>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
