@@ -178,7 +178,8 @@ Add `#brands` to the URL to open on the ticket rail, or just link to the page. D
 - Most copy is plain text in `index.html` (and `press.html`).
 - FAQ items are `<details>` blocks in `index.html` under `#faq`. Add or remove them freely.
 - The "Release notes" card on the home page ("Everything you need for a release visual.") and the timeline on `press.html` repeat the same release notes. Update both when you ship a version.
-- Colours and fonts live at the top of `css/style.css` in `:root` (paper `#f6f4f1`, ink `#121110`, accent `#c9332c`, app glow `#ff3b4f` / `#ff7a59`).
+- Colours and fonts live at the top of `css/style.css` in `:root`. The palette matches the app icon: navy darks (`#060b16` / `#0a1426`), blue accent (`#2f6fc4`) and sky-blue glow (`#4f9ff0` / `#9ad5f9`), on a cool light paper (`#f2f5fa`).
+- The launch gate is the `#gate` section in `index.html` and reads its date from `countdown` in `js/config.js` (default: Dec 26 of this year, 4:00 PM Mountain Time, time zone `America/Denver`). Before that time, visitors see only the countdown (and `press.html` sends them to the home page). At that time, the countdown switches to the full site and stays off. After that date has passed, the full site always shows. Set `enabled: false` to skip the gate. Change `month`, `day`, `hour`, `minute` or `timeZone` to move the date.
 
 ## Notes
 

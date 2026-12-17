@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CyntrolVS — Visuals that move with the beat | Cyntron Records</title>
   <meta name="description" content="CyntrolVS is the 4-layer visualizer editor for music: beat-reactive effects, bubble lens intro, listen-on-all-platforms outro and frame-exact exports in 16:9, 1:1 and 9:16. Free for Windows.">
-  <meta name="theme-color" content="#0c0d10">
-  <link rel="icon" href="assets/img/favicon.png" type="image/png">
+  <meta name="theme-color" content="#081020">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <meta property="og:title" content="CyntrolVS — Visuals that move with the beat">
   <meta property="og:description" content="The 4-layer visualizer editor built for music. Beat-reactive effects, bubble intro, platform outro and vertical exports. By Cyntron Records.">
   <meta property="og:type" content="website">
@@ -16,10 +16,51 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Barlow+Condensed:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
-  <script>document.documentElement.classList.add('reveal-js');</script>
+  <script src="js/config.js"></script>
+  <script>
+    document.documentElement.classList.add('reveal-js');
+    (function () {
+      // Show only the gate before launch. After the date, show the full site.
+      var c = (window.CVS && window.CVS.countdown) || {};
+      if (c.enabled === false) return;
+      try {
+        var y = new Date().getFullYear(), mo = c.month || 12, d = c.day || 26;
+        var h = c.hour == null ? 16 : c.hour, mi = c.minute || 0, tz = c.timeZone || 'America/Denver';
+        var guess = Date.UTC(y, mo - 1, d, h, mi, 0);
+        var fmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        var off = function (ts) { var p = {}, f = fmt.formatToParts(new Date(ts)); for (var i = 0; i < f.length; i++) p[f[i].type] = f[i].value; return Date.UTC(+p.year, +p.month - 1, +p.day, (+p.hour) % 24, +p.minute, +p.second) - Math.floor(ts / 1000) * 1000; };
+        var target = guess - off(guess); target = guess - off(target);
+        if (Date.now() < target) document.documentElement.classList.add('prelaunch');
+      } catch (e) {
+        if (Date.now() < Date.UTC(y, mo - 1, d, h + 7, mi, 0)) document.documentElement.classList.add('prelaunch');
+      }
+    })();
+  </script>
 </head>
 <body class="home">
   <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- ============ PRE-LAUNCH GATE (countdown only) ============ -->
+  <section class="gate" id="gate" aria-labelledby="gate-title" hidden>
+    <div class="gate__glow" aria-hidden="true"></div>
+    <div class="gate__ring gate__ring--a" aria-hidden="true"></div>
+    <div class="gate__ring gate__ring--b" aria-hidden="true"></div>
+    <div class="gate__inner">
+      <div class="gate__brand">
+        <img src="assets/img/mark.svg" alt="" width="56" height="56">
+        <span><strong>Cyntrol<b>VS</b></strong><small>BY CYNTRON RECORDS</small></span>
+      </div>
+      <p class="eyebrow eyebrow--light gate__eyebrow">Version 1.0 · Visualizer editor</p>
+      <h1 class="gate__title" id="gate-title">CyntrolVS is out in</h1>
+      <div class="countdown" data-countdown role="timer" aria-live="off">
+        <div class="countdown__unit"><b data-cd="days">00</b><small>Days</small></div>
+        <div class="countdown__unit"><b data-cd="hours">00</b><small>Hours</small></div>
+        <div class="countdown__unit"><b data-cd="minutes">00</b><small>Minutes</small></div>
+        <div class="countdown__unit"><b data-cd="seconds">00</b><small>Seconds</small></div>
+      </div>
+      <p class="gate__date" data-countdown-date>Dec 26 · 4:00 PM MT</p>
+    </div>
+  </section>
 
   <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
@@ -244,10 +285,10 @@
         <div class="layers__grid">
           <div class="stack-scene" id="stackScene" data-reveal>
             <div class="stack3d" id="layerStack" aria-hidden="true">
-              <div class="stack3d__plate" data-layer-plate="0" style="--i:0;--c:#ff3b4f"><span>01</span><b>Background</b><small>Image or video</small></div>
-              <div class="stack3d__plate" data-layer-plate="1" style="--i:1;--c:#ff7a59"><span>02</span><b>Lines</b><small>Screen blend · Recolor</small></div>
-              <div class="stack3d__plate" data-layer-plate="2" style="--i:2;--c:#ffb24d"><span>03</span><b>3D Particles</b><small>Depth &amp; energy</small></div>
-              <div class="stack3d__plate is-active" data-layer-plate="3" style="--i:3;--c:#ff5b6e"><span>04</span><b>Text + Character</b><small>Your hero layer</small></div>
+              <div class="stack3d__plate" data-layer-plate="0" style="--i:0;--c:#568ae4"><span>01</span><b>Background</b><small>Image or video</small></div>
+              <div class="stack3d__plate" data-layer-plate="1" style="--i:1;--c:#70ade8"><span>02</span><b>Lines</b><small>Screen blend · Recolor</small></div>
+              <div class="stack3d__plate" data-layer-plate="2" style="--i:2;--c:#66a2e6"><span>03</span><b>3D Particles</b><small>Depth &amp; energy</small></div>
+              <div class="stack3d__plate is-active" data-layer-plate="3" style="--i:3;--c:#729ee8"><span>04</span><b>Text + Character</b><small>Your hero layer</small></div>
               <div class="stack3d__shadow"></div>
             </div>
             <div class="stack-scene__hint"><span class="hint-dot"></span> Move to tilt · choose a layer to inspect</div>

@@ -103,5 +103,22 @@ window.CVS = {
   showreel: {
     video: "assets/video/showreel.mp4",
     poster: "assets/video/showreel-poster.jpg"
+  },
+
+  /* ---- Launch gate + countdown ----------------------------
+     Before this year's date: the site shows only the countdown.
+     After the date: the full site shows, and stays visible.
+     Default: Dec 26, 4:00 PM Mountain Time (timeZone handles
+     daylight saving: MDT in summer, MST in winter).
+     Set enabled to false to show the full site right away.
+     --------------------------------------------------------- */
+  countdown: {
+    enabled: true,
+    dateLabel: "Dec 26 · 4:00 PM MT",
+    month: 12,
+    day: 26,
+    hour: 16,
+    minute: 0,
+    timeZone: "America/Denver"
   }
 };

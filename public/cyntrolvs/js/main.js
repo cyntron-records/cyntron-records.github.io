@@ -732,4 +732,80 @@
       });
     });
   })();
+
+  /* ---------- pre-launch gate: countdown only, then the full site ---------- */
+  (function initGate() {
+    var gate = $('#gate');
+    var cfg = C.countdown || {};
+    var root = document.documentElement;
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    var release = function () {
+      root.classList.remove('prelaunch');
+      if (gate) gate.hidden = true;
+    };
+    if (!gate || cfg.enabled === false) { release(); return; }
+
+    var fields = {};
+    $$('[data-cd]', gate).forEach(function (el) { fields[el.getAttribute('data-cd')] = el; });
+    var dateEl = $('[data-countdown-date]', gate);
+    if (dateEl && cfg.dateLabel) dateEl.textContent = cfg.dateLabel;
+
+    // Convert a wall-clock time in a named time zone to a UTC timestamp.
+    function zonedToUtc(year, month, day, hour, minute, tz) {
+      var guess = Date.UTC(year, month - 1, day, hour, minute, 0);
+      try {
+        var fmt = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz, hour12: false,
+          year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit'
+        });
+        var offsetAt = function (ts) {
+          var p = {};
+          fmt.formatToParts(new Date(ts)).forEach(function (part) { p[part.type] = part.value; });
+          var asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, (+p.hour) % 24, +p.minute, +p.second);
+          return asUtc - Math.floor(ts / 1000) * 1000;
+        };
+        var ts = guess - offsetAt(guess);
+        ts = guess - offsetAt(ts);
+        return ts;
+      } catch (err) {
+        // Fallback: Mountain Standard Time (UTC-7).
+        return Date.UTC(year, month - 1, day, hour + 7, minute, 0);
+      }
+    }
+
+    // Target is this year's date only. After it passes, the full site stays visible.
+    var now = new Date();
+    var target = zonedToUtc(
+      now.getFullYear(),
+      cfg.month || 12, cfg.day || 26,
+      cfg.hour == null ? 16 : cfg.hour, cfg.minute || 0,
+      cfg.timeZone || 'America/Denver'
+    );
+
+    if (Date.now() >= target) { release(); return; }
+    gate.hidden = false;
+    root.classList.add('prelaunch');
+
+    var timer = 0;
+    function render() {
+      var left = target - Date.now();
+      if (left <= 0) {
+        if (timer) { clearInterval(timer); timer = 0; }
+        release();
+        return;
+      }
+      var secs = Math.floor(left / 1000);
+      var days = Math.floor(secs / 86400);
+      var hours = Math.floor((secs % 86400) / 3600);
+      var mins = Math.floor((secs % 3600) / 60);
+      var rem = secs % 60;
+      if (fields.days) fields.days.textContent = pad(days);
+      if (fields.hours) fields.hours.textContent = pad(hours);
+      if (fields.minutes) fields.minutes.textContent = pad(mins);
+      if (fields.seconds) fields.seconds.textContent = pad(rem);
+    }
+    render();
+    timer = setInterval(render, 1000);
+  })();
 })();

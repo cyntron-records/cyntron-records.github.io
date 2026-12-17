@@ -19,10 +19,10 @@ window.CVS = {
   download: {
     // Paste a full https link here. On GitHub, attach the installer to a
     // Release and paste that link (repo files over 100 MB are rejected).
-    url: "https://github.com/cyntron-records/cyntron-records.github.io/releases/download/v1.0/CyntrolVS-Setup.exe",
+    url: "downloads/CyntrolVS-Setup.exe",
     fileName: "CyntrolVS-Setup.exe",
     size: "420 MB",
-    available: true, // set to true once the installer file/URL is live
+    available: false, // set to true once the installer file/URL is live
     note: "Windows 10 / 11 · 64-bit · Free",
     requirements: [
       ["System", "Windows 10 / 11, 64-bit"],
@@ -103,5 +103,22 @@ window.CVS = {
   showreel: {
     video: "assets/video/showreel.mp4",
     poster: "assets/video/showreel-poster.jpg"
+  },
+
+  /* ---- Launch gate + countdown ----------------------------
+     Before this year's date: the site shows only the countdown.
+     After the date: the full site shows, and stays visible.
+     Default: Dec 26, 4:00 PM Mountain Time (timeZone handles
+     daylight saving: MDT in summer, MST in winter).
+     Set enabled to false to show the full site right away.
+     --------------------------------------------------------- */
+  countdown: {
+    enabled: true,
+    dateLabel: "Dec 26 · 4:00 PM MT",
+    month: 12,
+    day: 26,
+    hour: 16,
+    minute: 0,
+    timeZone: "America/Denver"
   }
 };

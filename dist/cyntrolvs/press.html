@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Press kit &amp; changelog — CyntrolVS | Cyntron Records</title>
   <meta name="description" content="CyntrolVS press kit: boilerplate, fast facts, logos, release notes for version 1.0 and press contact. A Cyntron Records app.">
-  <meta name="theme-color" content="#0c0d10">
-  <link rel="icon" href="assets/img/favicon.png" type="image/svg+xml">
+  <meta name="theme-color" content="#081020">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <meta property="og:title" content="CyntrolVS — Press kit &amp; changelog">
   <meta property="og:description" content="Boilerplate, fast facts, logos and release notes for CyntrolVS 1.0 by Cyntron Records.">
   <meta property="og:type" content="website">
@@ -16,7 +16,26 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Barlow+Condensed:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
-  <script>document.documentElement.classList.add('reveal-js');</script>
+  <script src="js/config.js"></script>
+  <script>
+    document.documentElement.classList.add('reveal-js');
+    (function () {
+      // Before launch, send visitors to the countdown gate on the home page.
+      var c = (window.CVS && window.CVS.countdown) || {};
+      if (c.enabled === false) return;
+      try {
+        var y = new Date().getFullYear(), mo = c.month || 12, d = c.day || 26;
+        var h = c.hour == null ? 16 : c.hour, mi = c.minute || 0, tz = c.timeZone || 'America/Denver';
+        var guess = Date.UTC(y, mo - 1, d, h, mi, 0);
+        var fmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        var off = function (ts) { var p = {}, f = fmt.formatToParts(new Date(ts)); for (var i = 0; i < f.length; i++) p[f[i].type] = f[i].value; return Date.UTC(+p.year, +p.month - 1, +p.day, (+p.hour) % 24, +p.minute, +p.second) - Math.floor(ts / 1000) * 1000; };
+        var target = guess - off(guess); target = guess - off(target);
+        if (Date.now() < target) { document.documentElement.classList.add('prelaunch'); window.location.replace('./'); }
+      } catch (e) {
+        if (Date.now() < Date.UTC(y, mo - 1, d, h + 7, mi, 0)) window.location.replace('./');
+      }
+    })();
+  </script>
 </head>
 <body class="press">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -35,7 +54,7 @@
   <header class="site-header" id="siteHeader">
     <div class="wrap nav">
       <a href="index.html" class="brand" aria-label="CyntrolVS — home">
-        <img class="brand__mark" src="assets/img/mark.png" alt="" width="34" height="34">
+        <img class="brand__mark" src="assets/img/mark.svg" alt="" width="34" height="34">
         <span class="brand__word">Cyntrol<b>VS</b><small class="brand__sub">BY CYNTRON RECORDS</small></span>
       </a>
       <nav class="nav__links" aria-label="Main">
@@ -144,9 +163,9 @@
             <a href="assets/img/app-icon.png" download>PNG ↓</a>
           </div>
           <div class="press-assets">
-            <img class="asset-mark" src="assets/img/mark.png" alt="CyntrolVS mark">
-            <div><b>Logo mark</b><small>assets/img/mark.png</small></div>
-            <a href="assets/img/mark.png" download>SVG ↓</a>
+            <img class="asset-mark" src="assets/img/mark.svg" alt="CyntrolVS mark">
+            <div><b>Logo mark</b><small>assets/img/mark.svg</small></div>
+            <a href="assets/img/mark.svg" download>SVG ↓</a>
           </div>
           <div class="press-assets">
             <img src="assets/img/og-cyntrolvs.jpg" alt="CyntrolVS share card">
@@ -173,7 +192,7 @@
     <div class="wrap footer__main">
       <div class="footer__brand">
         <a class="brand brand--footer" href="index.html" aria-label="CyntrolVS — home">
-          <img class="brand__mark" src="assets/img/mark.png" alt="" width="34" height="34">
+          <img class="brand__mark" src="assets/img/mark.svg" alt="" width="34" height="34">
           <span class="brand__word">Cyntrol<b>VS</b><small class="brand__sub">BY CYNTRON RECORDS</small></span>
         </a>
         <p>The visualizer editor for artists, editors and labels. Built by the team behind <a href="https://cyntron-records.github.io/" data-link="cyntron" target="_blank" rel="noopener">Cyntron Records</a>.</p>
