@@ -19,10 +19,10 @@ window.CVS = {
   download: {
     // Paste a full https link here. On GitHub, attach the installer to a
     // Release and paste that link (repo files over 100 MB are rejected).
-    url: "downloads/CyntrolVS-Setup.exe",
+    url: "https://github.com/cyntron-records/cyntron-records.github.io/releases/download/v1.0/CyntrolVS-Setup.exe",
     fileName: "CyntrolVS-Setup.exe",
     size: "420 MB",
-    available: false, // set to true once the installer file/URL is live
+    available: true, // set to true once the installer file/URL is live
     note: "Windows 10 / 11 · 64-bit · Free",
     requirements: [
       ["System", "Windows 10 / 11, 64-bit"],
