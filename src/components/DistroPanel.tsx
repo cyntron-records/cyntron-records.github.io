@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Link2, Pencil, Plus, Send, Trash2, X } from 'lucide-react';
-import { api } from '../api';
+import { AlertCircle, ArrowDown, ArrowUp, Link2, Music, Pencil, Plus, Send, Trash2, Upload, X } from 'lucide-react';
+import { api, apiUpload, fileUrl } from '../api';
 
 export type DistroLabel = { id: string; name: string; accent: string; canEdit: boolean; canAdmin: boolean };
+export type DistroTrack = {
+  title: string; titleVersion: string; artists: string; featuredArtists: string; isrc: string;
+  explicit: boolean; genre: string; language: string; previewStart: number | null;
+  writer: string; producer: string; lyrics: string; audioUrl: string; audioName: string;
+};
 export type DistroRelease = {
   id: string; labelId: string; title: string; artistName: string; releaseDate: string;
   isrc: string; collab: boolean; collabLabel: string; status: string; externalId: string; externalUrl: string; notes: string;
@@ -11,7 +16,8 @@ export type DistroRelease = {
   metadataLanguage: string; audioLanguage: string; tags: string; originalReleaseDate: string; preOrderDate: string;
   upc: string; catalogNumber: string; writer: string; producer: string; performer: string; contributors: string;
   cLine: string; pLine: string; territories: string; targets: string; artworkUrl: string; audioUrl: string;
-  assetsUrl: string; splits: string;
+  assetsUrl: string; splits: string; tracks: DistroTrack[];
+  artworkName: string; audioName: string; assetsName: string;
 };
 export type DistroState = {
   provider: string; connected: boolean; source: string; baseUrl: string; keyHint: string;
@@ -27,6 +33,7 @@ type Props = {
   run: (action: () => Promise<unknown>, message: string) => Promise<boolean>;
 };
 
+type TrackForm = Omit<DistroTrack, 'previewStart'> & { previewStart: string };
 type DistroFormState = {
   labelId: string; title: string; artistName: string; releaseDate: string; isrc: string; notes: string;
   collab: boolean; collabLabel: string; explicit: boolean; previewStart: string;
@@ -34,9 +41,13 @@ type DistroFormState = {
   metadataLanguage: string; audioLanguage: string; tags: string; originalReleaseDate: string; preOrderDate: string;
   upc: string; catalogNumber: string; writer: string; producer: string; performer: string; contributors: string;
   cLine: string; pLine: string; territories: string; targets: string; artworkUrl: string; audioUrl: string;
-  assetsUrl: string; splits: string;
+  assetsUrl: string; splits: string; tracks: TrackForm[];
+  artworkName: string; audioName: string; assetsName: string;
 };
-type DistroPayload = Omit<DistroFormState, 'previewStart'> & { previewStart: string | number };
+type DistroPayload = Omit<DistroFormState, 'previewStart' | 'tracks'> & {
+  previewStart: string | number;
+  tracks: DistroTrack[];
+};
 
 const STATUSES = ['Draft', 'Ready', 'Submitted', 'Live', 'Rejected'];
 const RELEASE_TYPES = ['Single', 'EP', 'Album', 'Compilation', 'Mixtape'];
@@ -44,6 +55,31 @@ const LANGS = [
   'English', 'Spanish', 'French', 'German', 'Portuguese', 'Italian', 'Japanese', 'Korean',
   'Hindi', 'Arabic', 'No Linguistic Content', 'Instrumental',
 ];
+const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp';
+const AUDIO_ACCEPT = 'audio/*,.wav,.mp3,.flac,.aif,.aiff,.m4a';
+const ASSET_ACCEPT = '.pdf,.zip,.txt,.doc,.docx,application/pdf,application/zip,text/plain';
+
+const emptyTrack = (seed: Partial<TrackForm> = {}): TrackForm => ({
+  title: '', titleVersion: '', artists: '', featuredArtists: '', isrc: '', explicit: false,
+  genre: '', language: '', previewStart: '', writer: '', producer: '', lyrics: '',
+  audioUrl: '', audioName: '', ...seed,
+});
+
+const text = (value: unknown) => (typeof value === 'string' ? value : '');
+
+const trackToForm = (track: DistroTrack): TrackForm => ({
+  title: text(track.title), titleVersion: text(track.titleVersion), artists: text(track.artists),
+  featuredArtists: text(track.featuredArtists), isrc: text(track.isrc), explicit: Boolean(track.explicit),
+  genre: text(track.genre), language: text(track.language),
+  previewStart: track.previewStart === null || track.previewStart === undefined ? '' : String(track.previewStart),
+  writer: text(track.writer), producer: text(track.producer), lyrics: text(track.lyrics),
+  audioUrl: text(track.audioUrl), audioName: text(track.audioName),
+});
+
+const trackFromForm = (track: TrackForm): DistroTrack => {
+  const raw = track.previewStart.trim();
+  return { ...track, previewStart: raw === '' ? null : Number(raw) };
+};
 
 const emptyForm = (labelId = ''): DistroFormState => ({
   labelId, title: '', artistName: '', releaseDate: '', isrc: '', notes: '',
@@ -52,10 +88,9 @@ const emptyForm = (labelId = ''): DistroFormState => ({
   metadataLanguage: 'English', audioLanguage: 'English', tags: '', originalReleaseDate: '', preOrderDate: '',
   upc: '', catalogNumber: '', writer: '', producer: '', performer: '', contributors: '',
   cLine: '', pLine: '', territories: 'Worldwide', targets: 'All available DSPs',
-  artworkUrl: '', audioUrl: '', assetsUrl: '', splits: '',
+  artworkUrl: '', audioUrl: '', assetsUrl: '', splits: '', tracks: [],
+  artworkName: '', audioName: '', assetsName: '',
 });
-
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 const fromRelease = (row: DistroRelease): DistroFormState => ({
   labelId: row.labelId, title: text(row.title), artistName: text(row.artistName), releaseDate: text(row.releaseDate),
@@ -68,6 +103,8 @@ const fromRelease = (row: DistroRelease): DistroFormState => ({
   writer: text(row.writer), producer: text(row.producer), performer: text(row.performer), contributors: text(row.contributors),
   cLine: text(row.cLine), pLine: text(row.pLine), territories: text(row.territories), targets: text(row.targets),
   artworkUrl: text(row.artworkUrl), audioUrl: text(row.audioUrl), assetsUrl: text(row.assetsUrl), splits: text(row.splits),
+  tracks: Array.isArray(row.tracks) ? row.tracks.map(trackToForm) : [],
+  artworkName: text(row.artworkName), audioName: text(row.audioName), assetsName: text(row.assetsName),
 });
 
 type FormProps = {
@@ -81,13 +118,69 @@ type FormProps = {
 
 const DistroForm: React.FC<FormProps> = ({ initial, labels, busy, submitLabel, onSubmit, onCancel }) => {
   const [form, setForm] = useState(initial);
+  const [uploading, setUploading] = useState('');
+  const [uploadError, setUploadError] = useState('');
   const set = <K extends keyof DistroFormState>(key: K, value: DistroFormState[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
+
+  const setTrack = <K extends keyof TrackForm>(index: number, key: K, value: TrackForm[K]) =>
+    setForm((current) => ({
+      ...current,
+      tracks: current.tracks.map((track, i) => (i === index ? { ...track, [key]: value } : track)),
+    }));
+
+  const addTrack = () =>
+    setForm((current) => ({
+      ...current,
+      tracks: [
+        ...current.tracks,
+        emptyTrack({
+          artists: current.artistName,
+          genre: current.genre,
+          language: current.audioLanguage,
+        }),
+      ],
+    }));
+
+  const removeTrack = (index: number) =>
+    setForm((current) => ({ ...current, tracks: current.tracks.filter((_, i) => i !== index) }));
+
+  const moveTrack = (index: number, direction: -1 | 1) =>
+    setForm((current) => {
+      const target = index + direction;
+      if (target < 0 || target >= current.tracks.length) return current;
+      const tracks = [...current.tracks];
+      [tracks[index], tracks[target]] = [tracks[target], tracks[index]];
+      return { ...current, tracks };
+    });
+
+  const upload = async (
+    slot: string,
+    kind: 'art' | 'audio' | 'assets',
+    file: File | undefined,
+    apply: (url: string, name: string) => void,
+  ) => {
+    if (!file) return;
+    setUploadError('');
+    setUploading(slot);
+    try {
+      const saved = await apiUpload<{ url: string; name: string }>(file, kind);
+      apply(saved.url, saved.name);
+    } catch (error: any) {
+      setUploadError(error?.message || 'Upload failed.');
+    } finally {
+      setUploading('');
+    }
+  };
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     const raw = form.previewStart.trim();
-    onSubmit({ ...form, previewStart: raw === '' ? '' : Number(raw) });
+    onSubmit({
+      ...form,
+      previewStart: raw === '' ? '' : Number(raw),
+      tracks: form.tracks.map(trackFromForm),
+    });
   };
 
   const field = (id: string, label: string, key: keyof DistroFormState, placeholder = '', extra?: React.InputHTMLAttributes<HTMLInputElement>) => (
@@ -103,6 +196,70 @@ const DistroForm: React.FC<FormProps> = ({ initial, labels, busy, submitLabel, o
       />
     </div>
   );
+
+  // A link field with a paste box, a direct upload button, a file name and a preview (image or audio player).
+  const assetField = (opts: {
+    id: string; kind: 'art' | 'audio' | 'assets'; label: string; hint: string;
+    url: string; name: string; preview: 'art' | 'audio' | 'none'; accept: string;
+    placeholder: string; button: string;
+    onUrl: (value: string) => void;
+    onSaved: (url: string, name: string) => void;
+    onClear: () => void;
+  }) => (
+    <div className="field ops-asset">
+      <label className="label" htmlFor={opts.id}>{opts.label}</label>
+      <div className="ops-asset__row">
+        <input
+          id={opts.id}
+          className="input"
+          inputMode="url"
+          value={opts.url}
+          onChange={(event) => opts.onUrl(event.target.value)}
+          placeholder={opts.placeholder}
+        />
+        <label className={`btn btn--ghost ops-upload${uploading === opts.id ? ' is-busy' : ''}`} title={opts.button}>
+          <Upload aria-hidden="true" />
+          <span>{uploading === opts.id ? 'Uploading…' : 'Upload'}</span>
+          <input
+            type="file"
+            accept={opts.accept}
+            disabled={Boolean(uploading)}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              void upload(opts.id, opts.kind, file, opts.onSaved);
+            }}
+          />
+        </label>
+        {opts.url && (
+          <button type="button" className="icon-btn" onClick={opts.onClear} title={`Clear ${opts.label}`} aria-label={`Clear ${opts.label}`}>
+            <X aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {opts.name && (
+        <p className="ops-asset__name"><Music aria-hidden="true" /> {opts.name}</p>
+      )}
+      {opts.preview === 'art' && opts.url && (
+        <img className="ops-thumb" src={fileUrl(opts.url)} alt="Cover art preview" />
+      )}
+      {opts.preview === 'audio' && opts.url && (
+        <audio className="ops-player" controls preload="metadata" src={fileUrl(opts.url)} />
+      )}
+      <p className="ops-field-hint">{opts.hint}</p>
+    </div>
+  );
+
+  const trackFields: Array<[keyof TrackForm, string, string]> = [
+    ['titleVersion', 'Title version', 'Slowed, Remix, Live…'],
+    ['artists', 'Artist(s)', 'Main artist'],
+    ['featuredArtists', 'Featured artists', 'Optional'],
+    ['isrc', 'ISRC', 'Leave blank to let Labelcaster assign'],
+    ['genre', 'Genre', 'Phonk'],
+    ['language', 'Language', 'English'],
+    ['writer', 'Writers / composers', 'Optional'],
+    ['producer', 'Producer(s)', 'Optional'],
+  ];
 
   return (
     <form className="ops-form ops-form--distro" onSubmit={handleSubmit}>
@@ -198,18 +355,198 @@ const DistroForm: React.FC<FormProps> = ({ initial, labels, busy, submitLabel, o
       </fieldset>
 
       <fieldset className="ops-fieldset">
-        <legend className="ops-legend">Assets, contract &amp; notes</legend>
-        {field('dr-art', 'Cover art link', 'artworkUrl', 'Square PNG or JPG, 3000×3000 or more', { type: 'url' })}
-        {field('dr-audio', 'Master audio link', 'audioUrl', 'Stereo WAV: 44.1/48/96 kHz, 16/24-bit', { type: 'url' })}
-        {field('dr-preview', 'Preview start (seconds)', 'previewStart', 'Optional', { type: 'number', min: 0, step: 1 })}
-        {field('dr-assets', 'Extra assets link', 'assetsUrl', 'Licenses or contracts, optional', { type: 'url' })}
-        {field('dr-splits', 'Royalty splits', 'splits', 'Name 50% · Name 50%')}
-        {field('dr-notes', 'Notes', 'notes', 'Splits, territories, links…')}
+        <legend className="ops-legend">Tracks ({form.tracks.length})</legend>
+        {form.tracks.length === 0 && (
+          <p className="ops-hint ops-tracks__empty">
+            No track list yet. Add each track for an EP, album or compilation. For a single, the release fields above are enough.
+          </p>
+        )}
+        {form.tracks.map((track, index) => {
+          const tid = `tr-${index}`;
+          return (
+            <div className="ops-track" key={index}>
+              <div className="ops-track__head">
+                <span className="ops-track__no">Track {index + 1}</span>
+                <div className="ops-track__acts">
+                  <button type="button" className="icon-btn" onClick={() => moveTrack(index, -1)} disabled={index === 0} aria-label={`Move track ${index + 1} up`} title="Move up">
+                    <ArrowUp aria-hidden="true" />
+                  </button>
+                  <button type="button" className="icon-btn" onClick={() => moveTrack(index, 1)} disabled={index === form.tracks.length - 1} aria-label={`Move track ${index + 1} down`} title="Move down">
+                    <ArrowDown aria-hidden="true" />
+                  </button>
+                  <button type="button" className="icon-btn ops-row__del" onClick={() => removeTrack(index)} aria-label={`Remove track ${index + 1}`} title="Remove track">
+                    <Trash2 aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              <div className="ops-track__grid">
+                <div className="field">
+                  <label className="label" htmlFor={`${tid}-title`}>Track title</label>
+                  <input
+                    id={`${tid}-title`}
+                    className="input"
+                    value={track.title}
+                    onChange={(event) => setTrack(index, 'title', event.target.value)}
+                    placeholder="Track name"
+                  />
+                </div>
+                {trackFields.map(([key, label, placeholder]) => (
+                  <div className="field" key={key}>
+                    <label className="label" htmlFor={`${tid}-${key}`}>{label}</label>
+                    <input
+                      id={`${tid}-${key}`}
+                      className="input"
+                      value={String(track[key] ?? '')}
+                      onChange={(event) => setTrack(index, key, event.target.value as never)}
+                      placeholder={placeholder}
+                      list={key === 'language' ? 'lc-langs' : undefined}
+                    />
+                  </div>
+                ))}
+                <div className="field">
+                  <label className="label" htmlFor={`${tid}-preview`}>Preview start (seconds)</label>
+                  <input
+                    id={`${tid}-preview`}
+                    className="input"
+                    type="number"
+                    min={0}
+                    max={3600}
+                    step={1}
+                    value={track.previewStart}
+                    onChange={(event) => setTrack(index, 'previewStart', event.target.value)}
+                    placeholder="Optional"
+                  />
+                </div>
+                <div className="field field--check">
+                  <label className="ops-check" htmlFor={`${tid}-explicit`}>
+                    <input
+                      id={`${tid}-explicit`}
+                      type="checkbox"
+                      checked={track.explicit}
+                      onChange={(event) => setTrack(index, 'explicit', event.target.checked)}
+                    />
+                    <span>Explicit</span>
+                  </label>
+                </div>
+                <div className="field ops-track__wide">
+                  <label className="label" htmlFor={`${tid}-lyrics`}>Lyrics</label>
+                  <textarea
+                    id={`${tid}-lyrics`}
+                    className="input"
+                    rows={3}
+                    value={track.lyrics}
+                    onChange={(event) => setTrack(index, 'lyrics', event.target.value)}
+                    placeholder="Optional. Required by Labelcaster for some stores."
+                  />
+                </div>
+                <div className="ops-track__wide">
+                  {assetField({
+                    id: `tr-${index}-audio`,
+                    kind: 'audio',
+                    label: 'Track audio',
+                    hint: 'Upload a WAV (44.1/48/96 kHz, 16/24-bit stereo) or paste a master link. WAV, MP3, FLAC, AIFF or M4A, up to 80 MB.',
+                    url: track.audioUrl,
+                    name: track.audioName ? `${track.audioName}` : '',
+                    preview: 'audio',
+                    accept: AUDIO_ACCEPT,
+                    placeholder: 'Paste a link or upload the track file',
+                    button: 'Upload track audio',
+                    onUrl: (value) => setForm((current) => ({
+                      ...current,
+                      tracks: current.tracks.map((t, i) => (i === index ? { ...t, audioUrl: value, audioName: '' } : t)),
+                    })),
+                    onSaved: (url, name) => setForm((current) => ({
+                      ...current,
+                      tracks: current.tracks.map((t, i) => (i === index ? { ...t, audioUrl: url, audioName: name } : t)),
+                    })),
+                    onClear: () => setForm((current) => ({
+                      ...current,
+                      tracks: current.tracks.map((t, i) => (i === index ? { ...t, audioUrl: '', audioName: '' } : t)),
+                    })),
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        <div className="ops-tracks__add">
+          <button type="button" className="btn btn--ghost" onClick={addTrack}>
+            <Plus aria-hidden="true" /> Add track
+          </button>
+        </div>
       </fieldset>
+
+      <fieldset className="ops-fieldset">
+        <legend className="ops-legend">Cover art, audio &amp; assets</legend>
+        {assetField({
+          id: 'dr-art',
+          kind: 'art',
+          label: 'Cover art',
+          hint: 'Square JPG, PNG or WebP, 3000×3000 or more. Up to 12 MB.',
+          url: form.artworkUrl,
+          name: form.artworkName,
+          preview: 'art',
+          accept: IMAGE_ACCEPT,
+          placeholder: 'Paste a cover art link or upload the image',
+          button: 'Upload cover art',
+          onUrl: (value) => setForm((current) => ({ ...current, artworkUrl: value, artworkName: '' })),
+          onSaved: (url, name) => setForm((current) => ({ ...current, artworkUrl: url, artworkName: name })),
+          onClear: () => setForm((current) => ({ ...current, artworkUrl: '', artworkName: '' })),
+        })}
+        {assetField({
+          id: 'dr-audio',
+          kind: 'audio',
+          label: 'Master audio (single)',
+          hint: 'Stereo WAV: 44.1/48/96 kHz, 16/24-bit. WAV, MP3, FLAC, AIFF or M4A, up to 80 MB.',
+          url: form.audioUrl,
+          name: form.audioName,
+          preview: 'audio',
+          accept: AUDIO_ACCEPT,
+          placeholder: 'Paste a master audio link or upload the file',
+          button: 'Upload master audio',
+          onUrl: (value) => setForm((current) => ({ ...current, audioUrl: value, audioName: '' })),
+          onSaved: (url, name) => setForm((current) => ({ ...current, audioUrl: url, audioName: name })),
+          onClear: () => setForm((current) => ({ ...current, audioUrl: '', audioName: '' })),
+        })}
+        {field('dr-preview', 'Preview start (seconds)', 'previewStart', 'Optional', { type: 'number', min: 0, step: 1 })}
+        {assetField({
+          id: 'dr-assets',
+          kind: 'assets',
+          label: 'Extra assets',
+          hint: 'Licenses, contracts or split sheets. PDF, ZIP, DOC, DOCX or TXT, up to 25 MB.',
+          url: form.assetsUrl,
+          name: form.assetsName,
+          preview: 'none',
+          accept: ASSET_ACCEPT,
+          placeholder: 'Paste a link or upload a document',
+          button: 'Upload extra assets',
+          onUrl: (value) => setForm((current) => ({ ...current, assetsUrl: value, assetsName: '' })),
+          onSaved: (url, name) => setForm((current) => ({ ...current, assetsUrl: url, assetsName: name })),
+          onClear: () => setForm((current) => ({ ...current, assetsUrl: '', assetsName: '' })),
+        })}
+        {field('dr-splits', 'Royalty splits', 'splits', 'Name 50% · Name 50%')}
+        <div className="field ops-track__wide">
+          <label className="label" htmlFor="dr-notes">Notes</label>
+          <textarea
+            id="dr-notes"
+            className="input"
+            rows={3}
+            value={form.notes}
+            onChange={(event) => set('notes', event.target.value)}
+            placeholder="Splits, territories, links…"
+          />
+        </div>
+      </fieldset>
+
+      {uploadError && (
+        <p className="notice notice--err" role="alert">
+          <AlertCircle aria-hidden="true" /> <span>{uploadError}</span>
+        </p>
+      )}
 
       <div className="ops-form__foot">
         <button type="button" className="btn btn--ghost" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="btn btn--solid" disabled={busy}>
+        <button type="submit" className="btn btn--solid" disabled={busy || Boolean(uploading)}>
           {busy ? 'Saving…' : submitLabel}
         </button>
       </div>
@@ -397,6 +734,7 @@ export const DistroPanel: React.FC<Props> = ({ distro, error, labels, scopeId, b
             const canEdit = canEditRow(row.labelId);
             const editing = editingId === row.id && editForm;
             const labelText = row.collab && row.collabLabel ? row.collabLabel : nameOf(row.labelId);
+            const trackCount = Array.isArray(row.tracks) ? row.tracks.length : 0;
             const metaLine = [
               row.artistName || 'No artist set',
               row.featuredArtists ? `feat. ${row.featuredArtists}` : '',
@@ -406,10 +744,13 @@ export const DistroPanel: React.FC<Props> = ({ distro, error, labels, scopeId, b
             ].filter(Boolean).join(' · ');
             const extraLine = [
               row.releaseType,
+              trackCount ? `${trackCount} track${trackCount === 1 ? '' : 's'}` : '',
               row.genre,
               row.explicit ? 'Explicit' : '',
               row.upc ? `UPC ${row.upc}` : '',
               row.catalogNumber ? `Cat. ${row.catalogNumber}` : '',
+              row.artworkUrl ? 'Art ✓' : '',
+              row.audioUrl || trackCount ? 'Audio ✓' : '',
             ].filter(Boolean).join(' · ');
             return (
               <React.Fragment key={row.id}>

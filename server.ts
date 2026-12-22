@@ -181,6 +181,20 @@ async function migrate() {
     ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS assets_url text NOT NULL DEFAULT '';
     ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS preview_start integer;
     ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS splits text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS tracks jsonb NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS artwork_name text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS audio_name text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS assets_name text NOT NULL DEFAULT '';
+    CREATE TABLE IF NOT EXISTS distro_uploads (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      kind text NOT NULL DEFAULT 'assets',
+      filename text NOT NULL DEFAULT '',
+      mime text NOT NULL DEFAULT 'application/octet-stream',
+      size integer NOT NULL DEFAULT 0,
+      data bytea NOT NULL,
+      created_by uuid,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
   `);
   // Backfill once: every legacy admin runs Cyntron Records, and every account holds the artist role until told otherwise.
   await pool.query(`
@@ -971,12 +985,39 @@ async function main() {
   ];
   const DISTRO_DATE_LABELS: Record<string, string> = { originalReleaseDate: 'original release date', preOrderDate: 'pre-order date' };
   const DISTRO_URL_LABELS: Record<string, string> = { artworkUrl: 'cover art link', audioUrl: 'audio link', assetsUrl: 'assets link' };
+  // A link is either a full http(s) URL or one of our own uploaded files.
+  const isAssetUrl = (v: string) => isUrl(v) || /^\/api\/uploads\/[0-9a-f-]{36}$/i.test(v);
+  const trackOut = (raw: any) => {
+    const t = raw && typeof raw === 'object' ? raw : {};
+    const p = t.previewStart === '' || t.previewStart === null || t.previewStart === undefined ? null : Number(t.previewStart);
+    return {
+      title: str(t.title, 140), titleVersion: str(t.titleVersion, 80), artists: str(t.artists, 160),
+      featuredArtists: str(t.featuredArtists, 200), isrc: str(t.isrc, 20), explicit: Boolean(t.explicit),
+      genre: str(t.genre, 60), language: str(t.language, 60),
+      previewStart: Number.isInteger(p) && (p as number) >= 0 && (p as number) <= 3600 ? p : null,
+      writer: str(t.writer, 200), producer: str(t.producer, 200), lyrics: str(t.lyrics, 4000),
+      audioUrl: str(t.audioUrl, 500), audioName: str(t.audioName, 160),
+    };
+  };
+  const tracksOf = (raw: unknown): { tracks: ReturnType<typeof trackOut>[] } | { error: string } => {
+    if (raw === undefined) return { tracks: [] };
+    if (!Array.isArray(raw)) return { error: 'Tracks must be a list.' };
+    if (raw.length > 30) return { error: 'Use 30 tracks or fewer per release.' };
+    const tracks = raw.map(trackOut);
+    for (const [i, t] of tracks.entries()) {
+      if (t.audioUrl && !isAssetUrl(t.audioUrl))
+        return { error: `Track ${i + 1} audio must be an upload or start with http:// or https://.` };
+    }
+    return { tracks };
+  };
   const distroOut = (d: any) => {
     const out: Record<string, unknown> = {
       id: d.id, labelId: d.label_id, title: d.title, artistName: d.artist_name, releaseDate: d.release_date,
       isrc: d.isrc, collab: Boolean(d.collab), collabLabel: d.collab_label, explicit: Boolean(d.explicit),
       previewStart: d.preview_start ?? null, status: d.status, externalId: d.external_id, externalUrl: d.external_url,
       notes: d.notes, updatedAt: d.updated_at,
+      tracks: Array.isArray(d.tracks) ? d.tracks : [],
+      artworkName: d.artwork_name || '', audioName: d.audio_name || '', assetsName: d.assets_name || '',
     };
     for (const [key, col] of DISTRO_FIELDS) out[key] = d[col] ?? '';
     return out;
@@ -993,10 +1034,43 @@ async function main() {
       }
     }
     for (const [key, col] of DISTRO_FIELDS) {
-      if (key in DISTRO_URL_LABELS && values[col] && !isUrl(values[col] as string))
-        return { error: `The ${DISTRO_URL_LABELS[key]} must start with http:// or https://.` };
+      if (key in DISTRO_URL_LABELS && values[col] && !isAssetUrl(values[col] as string))
+        return { error: `The ${DISTRO_URL_LABELS[key]} must be an uploaded file or start with http:// or https://.` };
     }
     return { values };
+  };
+  // Accepted upload types: extension -> kind, stored MIME type and size cap. The bytes are sniffed before saving.
+  const UPLOAD_KINDS: Record<string, { kind: 'art' | 'audio' | 'assets'; mime: string; max: number }> = {
+    jpg: { kind: 'art', mime: 'image/jpeg', max: 12 * 1024 * 1024 },
+    jpeg: { kind: 'art', mime: 'image/jpeg', max: 12 * 1024 * 1024 },
+    png: { kind: 'art', mime: 'image/png', max: 12 * 1024 * 1024 },
+    webp: { kind: 'art', mime: 'image/webp', max: 12 * 1024 * 1024 },
+    wav: { kind: 'audio', mime: 'audio/wav', max: 80 * 1024 * 1024 },
+    mp3: { kind: 'audio', mime: 'audio/mpeg', max: 80 * 1024 * 1024 },
+    flac: { kind: 'audio', mime: 'audio/flac', max: 80 * 1024 * 1024 },
+    aif: { kind: 'audio', mime: 'audio/aiff', max: 80 * 1024 * 1024 },
+    aiff: { kind: 'audio', mime: 'audio/aiff', max: 80 * 1024 * 1024 },
+    m4a: { kind: 'audio', mime: 'audio/mp4', max: 80 * 1024 * 1024 },
+    pdf: { kind: 'assets', mime: 'application/pdf', max: 25 * 1024 * 1024 },
+    zip: { kind: 'assets', mime: 'application/zip', max: 25 * 1024 * 1024 },
+    txt: { kind: 'assets', mime: 'text/plain; charset=utf-8', max: 2 * 1024 * 1024 },
+    doc: { kind: 'assets', mime: 'application/msword', max: 25 * 1024 * 1024 },
+    docx: { kind: 'assets', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', max: 25 * 1024 * 1024 },
+  };
+  const hasBytes = (buf: Buffer, sig: number[], at = 0) => sig.every((b, i) => buf[at + i] === b);
+  const bytesMatch = (buf: Buffer, mime: string) => {
+    if (mime === 'image/jpeg') return hasBytes(buf, [0xff, 0xd8, 0xff]);
+    if (mime === 'image/png') return hasBytes(buf, [0x89, 0x50, 0x4e, 0x47]);
+    if (mime === 'image/webp') return buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+    if (mime === 'audio/wav') return buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WAVE';
+    if (mime === 'audio/aiff') return buf.subarray(0, 4).toString('ascii') === 'FORM' && /^AI(FF|FC)$/.test(buf.subarray(8, 12).toString('ascii'));
+    if (mime === 'audio/flac') return buf.subarray(0, 4).toString('ascii') === 'fLaC';
+    if (mime === 'audio/mpeg') return hasBytes(buf, [0x49, 0x44, 0x33]) || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0);
+    if (mime === 'audio/mp4') return buf.subarray(4, 8).toString('ascii') === 'ftyp';
+    if (mime === 'application/pdf') return hasBytes(buf, [0x25, 0x50, 0x44, 0x46]);
+    if (mime === 'application/zip' || mime.includes('openxmlformats')) return hasBytes(buf, [0x50, 0x4b]);
+    if (mime.startsWith('text/') || mime === 'application/msword') return true;
+    return false;
   };
   const previewStartOf = (raw: unknown): number | null | undefined => {
     if (raw === undefined) return undefined;
@@ -1062,6 +1136,72 @@ async function main() {
     res.json(await distroState(auth));
   }));
 
+  // ---- Direct uploads: stored in Postgres so they survive Render restarts, served back at /api/uploads/:id ----
+  app.post('/api/distro/uploads', requireAuth, express.raw({ type: () => true, limit: '80mb' }), wrap(async (req, res) => {
+    const auth = req.auth!;
+    if (!auth.grants.some((g) => g.role === 'mod' || g.role === 'admin'))
+      return res.status(403).json({ error: 'You can only upload files for a label you run.' });
+    const requested = String(req.query.kind || '');
+    const rawName = String(req.headers['x-file-name'] || '');
+    let fileName = '';
+    try { fileName = decodeURIComponent(rawName); } catch { fileName = rawName; }
+    fileName = fileName.split(/[\\/]/).pop()!.replace(/[^\w.\- ()]/g, '_').slice(0, 120);
+    const ext = (fileName.split('.').pop() || '').toLowerCase();
+    const spec = UPLOAD_KINDS[ext];
+    if (!spec || (requested && requested !== spec.kind))
+      return res.status(400).json({ error: requested === 'art' ? 'Upload a JPG, PNG or WebP image.' : requested === 'audio' ? 'Upload a WAV, MP3, FLAC, AIFF or M4A audio file.' : 'Upload a PDF, ZIP, DOC, DOCX or TXT file.' });
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buf || !buf.length) return res.status(400).json({ error: 'Choose a file to upload.' });
+    if (buf.length > spec.max) return res.status(413).json({ error: `That file is too big. The limit is ${Math.round(spec.max / (1024 * 1024))} MB.` });
+    if (!bytesMatch(buf, spec.mime)) return res.status(400).json({ error: 'That file does not look like a valid ' + ext.toUpperCase() + ' file.' });
+    const { rows } = await pool.query(
+      'INSERT INTO distro_uploads (kind, filename, mime, size, data, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, filename, mime, size, kind',
+      [spec.kind, fileName || 'file.' + ext, spec.mime, buf.length, buf, auth.id]);
+    const r = rows[0];
+    res.json({ id: r.id, url: `/api/uploads/${r.id}`, name: r.filename, mime: r.mime, size: r.size, kind: r.kind });
+  }));
+
+  // Public on purpose: Labelcaster and audio players fetch the file by its unguessable id. Range support lets players seek.
+  app.get('/api/uploads/:id', wrap(async (req, res) => {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'File not found.' });
+    const row = (await pool.query('SELECT filename, mime, data FROM distro_uploads WHERE id = $1', [req.params.id])).rows[0];
+    if (!row) return res.status(404).json({ error: 'File not found.' });
+    const data: Buffer = row.data;
+    const name = String(row.filename || 'file').replace(/["\r\n\\]/g, '_');
+    res.setHeader('Content-Type', row.mime);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `inline; filename="${name}"`);
+    const range = req.headers.range;
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if (m) {
+        let start = m[1] ? Number(m[1]) : 0;
+        let end = m[2] ? Number(m[2]) : data.length - 1;
+        if (!m[1] && m[2]) { start = Math.max(0, data.length - Number(m[2])); end = data.length - 1; }
+        if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end) {
+          end = Math.min(end, data.length - 1);
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${data.length}`);
+          res.setHeader('Content-Length', String(end - start + 1));
+          return res.end(data.subarray(start, end + 1));
+        }
+        res.status(416);
+        res.setHeader('Content-Range', `bytes */${data.length}`);
+        return res.end();
+      }
+    }
+    res.setHeader('Content-Length', String(data.length));
+    res.send(data);
+  }));
+
+  // Public base for links we hand to Labelcaster (uploads live on this API).
+  const publicBase = (req: AuthedRequest) =>
+    (process.env.PUBLIC_API_URL || '').trim().replace(/\/+$/, '') || `${req.protocol}://${req.get('host')}`;
+  const absolute = (base: string, u: string) => (!u ? '' : /^https?:\/\//i.test(u) ? u : base + (u.startsWith('/') ? u : '/' + u));
+
   app.post('/api/distro/releases', requireAuth, wrap(async (req, res) => {
     const auth = req.auth!;
     const b = req.body || {};
@@ -1078,9 +1218,11 @@ async function main() {
     const preview = previewStartOf(b.previewStart === undefined ? '' : b.previewStart);
     if (typeof preview === 'number' && Number.isNaN(preview))
       return res.status(400).json({ error: 'Preview start must be a whole number of seconds.' });
+    const tracksRes = tracksOf(b.tracks);
+    if ('error' in tracksRes) return res.status(400).json({ error: tracksRes.error });
     const status = DISTRO_STATUSES.includes(b.status) ? b.status : 'Draft';
-    const cols = ['label_id', 'title', 'artist_name', 'release_date', 'isrc', 'status', 'notes', 'collab', 'collab_label', 'explicit', 'preview_start', ...Object.keys(extra.values)];
-    const vals = [b.labelId, title, str(b.artistName, 160), day(b.releaseDate), str(b.isrc, 20), status, str(b.notes, 1000), collab, collabLabel, Boolean(b.explicit), preview ?? null, ...Object.values(extra.values)];
+    const cols = ['label_id', 'title', 'artist_name', 'release_date', 'isrc', 'status', 'notes', 'collab', 'collab_label', 'explicit', 'preview_start', 'tracks', 'artwork_name', 'audio_name', 'assets_name', ...Object.keys(extra.values)];
+    const vals = [b.labelId, title, str(b.artistName, 160), day(b.releaseDate), str(b.isrc, 20), status, str(b.notes, 1000), collab, collabLabel, Boolean(b.explicit), preview ?? null, JSON.stringify(tracksRes.tracks), str(b.artworkName, 160), str(b.audioName, 160), str(b.assetsName, 160), ...Object.values(extra.values)];
     const { rows } = await pool.query(
       `INSERT INTO distro_releases (${cols.join(', ')}) VALUES (${cols.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING *`, vals);
     res.json(distroOut(rows[0]));
@@ -1107,6 +1249,8 @@ async function main() {
     const preview = previewStartOf(b.previewStart);
     if (typeof preview === 'number' && Number.isNaN(preview))
       return res.status(400).json({ error: 'Preview start must be a whole number of seconds.' });
+    const tracksRes = b.tracks === undefined ? null : tracksOf(b.tracks);
+    if (tracksRes && 'error' in tracksRes) return res.status(400).json({ error: tracksRes.error });
     const sets: Record<string, unknown> = {
       label_id: isUuid(labelId) ? labelId : cur.label_id,
       title,
@@ -1119,6 +1263,10 @@ async function main() {
       collab_label: collabLabel,
       explicit: b.explicit === undefined ? Boolean(cur.explicit) : Boolean(b.explicit),
       preview_start: preview === undefined ? cur.preview_start : preview,
+      tracks: tracksRes ? JSON.stringify(tracksRes.tracks) : cur.tracks,
+      artwork_name: b.artworkName === undefined ? cur.artwork_name : str(b.artworkName, 160),
+      audio_name: b.audioName === undefined ? cur.audio_name : str(b.audioName, 160),
+      assets_name: b.assetsName === undefined ? cur.assets_name : str(b.assetsName, 160),
       ...extra.values,
     };
     const keys = Object.keys(sets);
@@ -1147,6 +1295,8 @@ async function main() {
     if (!cfg.connected) return res.status(400).json({ error: 'Connect Labelcaster first in the connection box below.' });
     const label = (await pool.query('SELECT * FROM labels WHERE id = $1', [cur.label_id])).rows[0];
     const url = cfg.baseUrl + (cfg.releasesPath.startsWith('/') ? cfg.releasesPath : '/' + cfg.releasesPath);
+    const base = publicBase(req);
+    const trackRows = Array.isArray(cur.tracks) ? cur.tracks : [];
     let response: globalThis.Response;
     try {
       response = await fetch(url, {
@@ -1165,8 +1315,11 @@ async function main() {
           writer: cur.writer || '', producer: cur.producer || '', performer: cur.performer || '',
           contributors: cur.contributors || '', cLine: cur.c_line || '', pLine: cur.p_line || '',
           territories: cur.territories || 'Worldwide', targets: cur.targets || 'All available DSPs',
-          artworkUrl: cur.artwork_url || '', audioUrl: cur.audio_url || '', previewStart: cur.preview_start ?? null,
-          assetsUrl: cur.assets_url || '', splits: cur.splits || '', notes: cur.notes || '',
+          artworkUrl: absolute(base, cur.artwork_url || ''), audioUrl: absolute(base, cur.audio_url || ''), previewStart: cur.preview_start ?? null,
+          artworkName: cur.artwork_name || '', audioName: cur.audio_name || '', assetsName: cur.assets_name || '',
+          assetsUrl: absolute(base, cur.assets_url || ''), splits: cur.splits || '', notes: cur.notes || '',
+          trackCount: trackRows.length,
+          tracks: trackRows.map((t: any) => ({ ...t, audioUrl: absolute(base, t?.audioUrl || '') })),
         }),
         signal: AbortSignal.timeout(15000),
       });

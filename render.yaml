@@ -25,5 +25,7 @@ services:
         sync: false
       - key: LABELCASTER_API_KEY
         sync: false
+      - key: PUBLIC_API_URL
+        sync: false
       - key: GEMINI_MODEL
         value: models/gemini-3.8-flash

@@ -8,10 +8,6 @@ Everything public lives in `src/data.ts`: label copy, stats, artists and release
 
 Artist photos go in `public/artists/` and are referenced from `data.ts`. The original standalone artist pages are kept in `public/legacy/` for reference. The old URLs (`/d4ntrix/`, `/softmap/`, ...) redirect to the new artist pages.
 
-## CyntrolVS page
-
-The CyntrolVS product site lives in `public/cyntrolvs/`. Vite copies `public/` into `dist/` on build, so the same GitHub Pages workflow publishes it at `/cyntrolvs/` (the top bar links to it). To edit its text, media, brand tickets or download link, edit the files inside `public/cyntrolvs/` — see `public/cyntrolvs/README.md`. Do not edit `dist/cyntrolvs/` by hand; it is rebuilt.
-
 ## Architecture
 
 - **Frontend:** this Vite app on GitHub Pages.
@@ -50,7 +46,7 @@ Staff on Cyntron Records (admin, mod or A&R) see every label. Staff on another l
 
 ### Distribution (Labelcaster)
 
-The **Distribution** tab is a queue per label (`distro_releases`): title, artist, date, ISRC, notes and a status (Draft, Ready, Submitted, Live, Rejected). A Cyntron admin can save the Labelcaster API URL, key and releases path in the connection box, or set `LABELCASTER_API_URL` and `LABELCASTER_API_KEY` on Render. The key is never sent back to the browser, only its last four characters. With no connection saved, the queue still works and the send button stays off.
+The **Distribution** tab is a queue per label (`distro_releases`): title, artist, date, ISRC, notes, a full Labelcaster field set, a track list and a status (Draft, Ready, Submitted, Live, Rejected). Every release and track can be edited after adding it. Cover art, master/track audio and extra assets can be pasted as links or uploaded directly; uploads go to Postgres (`distro_uploads`) and are served back at `/api/uploads/<id>` with a public URL for Labelcaster. Upload types: JPG/PNG/WebP art (12 MB), WAV/MP3/FLAC/AIFF/M4A audio (80 MB), PDF/ZIP/DOC/DOCX/TXT assets (25 MB). Set `PUBLIC_API_URL` to the API's public base URL if the request host is not reachable from the internet. A Cyntron admin can save the Labelcaster API URL, key and releases path in the connection box, or set `LABELCASTER_API_URL` and `LABELCASTER_API_KEY` on Render. The key is never sent back to the browser, only its last four characters. With no connection saved, the queue still works and the send button stays off.
 
 **Send to Labelcaster** (`POST /api/distro/releases/:id/push`) POSTs the release as JSON to `<API URL><releases path>` with `Authorization: Bearer <key>` and marks the row **Submitted**. Labelcaster publishes no API documentation yet, so adjust the path and the payload in `server.ts` when they share the endpoint.
 
