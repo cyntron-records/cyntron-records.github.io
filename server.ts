@@ -155,6 +155,32 @@ async function migrate() {
     CREATE INDEX IF NOT EXISTS distro_releases_label ON distro_releases (label_id);
     ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS collab boolean NOT NULL DEFAULT false;
     ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS collab_label text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS release_type text NOT NULL DEFAULT 'Single';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS title_version text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS featured_artists text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS genre text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS genre_secondary text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS explicit boolean NOT NULL DEFAULT false;
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS metadata_language text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS audio_language text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS tags text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS original_release_date text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS pre_order_date text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS upc text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS catalog_number text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS writer text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS producer text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS performer text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS contributors text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS c_line text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS p_line text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS territories text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS targets text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS artwork_url text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS audio_url text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS assets_url text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS preview_start integer;
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS splits text NOT NULL DEFAULT '';
   `);
   // Backfill once: every legacy admin runs Cyntron Records, and every account holds the artist role until told otherwise.
   await pool.query(`
@@ -916,10 +942,68 @@ async function main() {
 
   // ---- Distribution (Labelcaster): one connection, a queue per label ----
   const DISTRO_STATUSES = ['Draft', 'Ready', 'Submitted', 'Live', 'Rejected'];
-  const distroOut = (d: any) => ({
-    id: d.id, labelId: d.label_id, title: d.title, artistName: d.artist_name, releaseDate: d.release_date,
-    isrc: d.isrc, collab: d.collab, collabLabel: d.collab_label, status: d.status, externalId: d.external_id, externalUrl: d.external_url, notes: d.notes, updatedAt: d.updated_at,
-  });
+  // Every field Labelcaster asks for on a release, mapped to its snake_case column.
+  const DISTRO_FIELDS: Array<[string, string, number]> = [
+    ['releaseType', 'release_type', 30],
+    ['titleVersion', 'title_version', 80],
+    ['featuredArtists', 'featured_artists', 200],
+    ['genre', 'genre', 60],
+    ['genreSecondary', 'genre_secondary', 60],
+    ['metadataLanguage', 'metadata_language', 60],
+    ['audioLanguage', 'audio_language', 60],
+    ['tags', 'tags', 200],
+    ['originalReleaseDate', 'original_release_date', 10],
+    ['preOrderDate', 'pre_order_date', 10],
+    ['upc', 'upc', 20],
+    ['catalogNumber', 'catalog_number', 40],
+    ['writer', 'writer', 200],
+    ['producer', 'producer', 200],
+    ['performer', 'performer', 200],
+    ['contributors', 'contributors', 300],
+    ['cLine', 'c_line', 120],
+    ['pLine', 'p_line', 120],
+    ['territories', 'territories', 300],
+    ['targets', 'targets', 300],
+    ['artworkUrl', 'artwork_url', 500],
+    ['audioUrl', 'audio_url', 500],
+    ['assetsUrl', 'assets_url', 500],
+    ['splits', 'splits', 500],
+  ];
+  const DISTRO_DATE_LABELS: Record<string, string> = { originalReleaseDate: 'original release date', preOrderDate: 'pre-order date' };
+  const DISTRO_URL_LABELS: Record<string, string> = { artworkUrl: 'cover art link', audioUrl: 'audio link', assetsUrl: 'assets link' };
+  const distroOut = (d: any) => {
+    const out: Record<string, unknown> = {
+      id: d.id, labelId: d.label_id, title: d.title, artistName: d.artist_name, releaseDate: d.release_date,
+      isrc: d.isrc, collab: Boolean(d.collab), collabLabel: d.collab_label, explicit: Boolean(d.explicit),
+      previewStart: d.preview_start ?? null, status: d.status, externalId: d.external_id, externalUrl: d.external_url,
+      notes: d.notes, updatedAt: d.updated_at,
+    };
+    for (const [key, col] of DISTRO_FIELDS) out[key] = d[col] ?? '';
+    return out;
+  };
+  const distroExtras = (b: any, cur?: any): { values: Record<string, unknown> } | { error: string } => {
+    const values: Record<string, unknown> = {};
+    for (const [key, col, max] of DISTRO_FIELDS) {
+      const raw = cur && b[key] === undefined ? cur[col] : b[key];
+      if (key in DISTRO_DATE_LABELS) {
+        if (raw && !day(raw)) return { error: `Use the ${DISTRO_DATE_LABELS[key]} like 2026-06-03.` };
+        values[col] = day(raw);
+      } else {
+        values[col] = str(raw, max);
+      }
+    }
+    for (const [key, col] of DISTRO_FIELDS) {
+      if (key in DISTRO_URL_LABELS && values[col] && !isUrl(values[col] as string))
+        return { error: `The ${DISTRO_URL_LABELS[key]} must start with http:// or https://.` };
+    }
+    return { values };
+  };
+  const previewStartOf = (raw: unknown): number | null | undefined => {
+    if (raw === undefined) return undefined;
+    if (raw === '' || raw === null) return null;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 && n <= 3600 ? n : NaN;
+  };
   const distroConfig = async () => {
     const row = (await pool.query('SELECT * FROM distro_connection WHERE id = true')).rows[0];
     const envUrl = (process.env.LABELCASTER_API_URL || '').trim().replace(/\/+$/, '');
@@ -989,11 +1073,16 @@ async function main() {
     const collab = Boolean(b.collab);
     const collabLabel = collab ? str(b.collabLabel, 160) : '';
     if (collab && !collabLabel) return res.status(400).json({ error: 'Enter the collab label name.' });
+    const extra = distroExtras(b);
+    if ('error' in extra) return res.status(400).json({ error: extra.error });
+    const preview = previewStartOf(b.previewStart === undefined ? '' : b.previewStart);
+    if (typeof preview === 'number' && Number.isNaN(preview))
+      return res.status(400).json({ error: 'Preview start must be a whole number of seconds.' });
     const status = DISTRO_STATUSES.includes(b.status) ? b.status : 'Draft';
+    const cols = ['label_id', 'title', 'artist_name', 'release_date', 'isrc', 'status', 'notes', 'collab', 'collab_label', 'explicit', 'preview_start', ...Object.keys(extra.values)];
+    const vals = [b.labelId, title, str(b.artistName, 160), day(b.releaseDate), str(b.isrc, 20), status, str(b.notes, 1000), collab, collabLabel, Boolean(b.explicit), preview ?? null, ...Object.values(extra.values)];
     const { rows } = await pool.query(
-      `INSERT INTO distro_releases (label_id, title, artist_name, release_date, isrc, status, notes, collab, collab_label)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [b.labelId, title, str(b.artistName, 160), day(b.releaseDate), str(b.isrc, 20), status, str(b.notes, 1000), collab, collabLabel]);
+      `INSERT INTO distro_releases (${cols.join(', ')}) VALUES (${cols.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING *`, vals);
     res.json(distroOut(rows[0]));
   }));
 
@@ -1013,15 +1102,29 @@ async function main() {
     const collab = b.collab === undefined ? Boolean(cur.collab) : Boolean(b.collab);
     const collabLabel = !collab ? '' : b.collabLabel === undefined ? cur.collab_label : str(b.collabLabel, 160);
     if (collab && !collabLabel) return res.status(400).json({ error: 'Enter the collab label name.' });
+    const extra = distroExtras(b, cur);
+    if ('error' in extra) return res.status(400).json({ error: extra.error });
+    const preview = previewStartOf(b.previewStart);
+    if (typeof preview === 'number' && Number.isNaN(preview))
+      return res.status(400).json({ error: 'Preview start must be a whole number of seconds.' });
+    const sets: Record<string, unknown> = {
+      label_id: isUuid(labelId) ? labelId : cur.label_id,
+      title,
+      artist_name: b.artistName === undefined ? cur.artist_name : str(b.artistName, 160),
+      release_date: b.releaseDate === undefined ? cur.release_date : day(b.releaseDate),
+      isrc: b.isrc === undefined ? cur.isrc : str(b.isrc, 20),
+      status: b.status === undefined ? cur.status : b.status,
+      notes: b.notes === undefined ? cur.notes : str(b.notes, 1000),
+      collab,
+      collab_label: collabLabel,
+      explicit: b.explicit === undefined ? Boolean(cur.explicit) : Boolean(b.explicit),
+      preview_start: preview === undefined ? cur.preview_start : preview,
+      ...extra.values,
+    };
+    const keys = Object.keys(sets);
     const { rows } = await pool.query(
-      `UPDATE distro_releases SET label_id = $2, title = $3, artist_name = $4, release_date = $5, isrc = $6,
-         status = $7, notes = $8, collab = $9, collab_label = $10, updated_at = now() WHERE id = $1 RETURNING *`,
-      [cur.id, isUuid(labelId) ? labelId : cur.label_id, title,
-        b.artistName === undefined ? cur.artist_name : str(b.artistName, 160),
-        b.releaseDate === undefined ? cur.release_date : day(b.releaseDate),
-        b.isrc === undefined ? cur.isrc : str(b.isrc, 20),
-        b.status === undefined ? cur.status : b.status,
-        b.notes === undefined ? cur.notes : str(b.notes, 1000), collab, collabLabel]);
+      `UPDATE distro_releases SET ${keys.map((key, i) => `${key} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`,
+      [cur.id, ...keys.map((key) => sets[key])]);
     res.json(distroOut(rows[0]));
   }));
 
@@ -1050,10 +1153,20 @@ async function main() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
         body: JSON.stringify({
-          title: cur.title, artist: cur.artist_name,
+          title: cur.title, titleVersion: cur.title_version || '', releaseType: cur.release_type || 'Single',
+          artist: cur.artist_name, featuredArtists: cur.featured_artists || '',
           label: cur.collab && cur.collab_label ? cur.collab_label : label?.name || '', labelSlug: label?.slug || '',
           collab: Boolean(cur.collab), collabLabel: cur.collab_label || '',
-          releaseDate: cur.release_date || null, isrc: cur.isrc || null, notes: cur.notes || '',
+          releaseDate: cur.release_date || null, originalReleaseDate: cur.original_release_date || null,
+          preOrderDate: cur.pre_order_date || null, isrc: cur.isrc || null, upc: cur.upc || null,
+          catalogNumber: cur.catalog_number || '', genre: cur.genre || '', genreSecondary: cur.genre_secondary || '',
+          explicit: Boolean(cur.explicit), metadataLanguage: cur.metadata_language || '',
+          audioLanguage: cur.audio_language || '', tags: cur.tags || '',
+          writer: cur.writer || '', producer: cur.producer || '', performer: cur.performer || '',
+          contributors: cur.contributors || '', cLine: cur.c_line || '', pLine: cur.p_line || '',
+          territories: cur.territories || 'Worldwide', targets: cur.targets || 'All available DSPs',
+          artworkUrl: cur.artwork_url || '', audioUrl: cur.audio_url || '', previewStart: cur.preview_start ?? null,
+          assetsUrl: cur.assets_url || '', splits: cur.splits || '', notes: cur.notes || '',
         }),
         signal: AbortSignal.timeout(15000),
       });

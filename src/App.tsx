@@ -9,6 +9,7 @@ import { SoundLabView } from './components/SoundLabView';
 import { DemoDropView } from './components/DemoDropView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { LabelPlatformView } from './components/LabelPlatformView';
+import { SiteFx } from './components/SiteFx';
 import { api } from './api';
 import { isStaff } from './roles';
 import { ARTISTS, RELEASES } from './data';
@@ -64,6 +65,7 @@ export default function App() {
 
   return (
     <div className="site-shell">
+      <SiteFx />
       <a href="#main" className="skip-link">Skip to content</a>
 
       <Navbar
@@ -75,20 +77,22 @@ export default function App() {
       />
 
       <main id="main">
-        {tab === 'home' && <HomeView setCurrentTab={setCurrentTab} releases={RELEASES} artists={ARTISTS} />}
-        {tab === 'releases' && <ReleasesView releases={RELEASES} />}
-        {tab === 'artists' && <ArtistsView artists={ARTISTS} selectedId={sub} />}
-        {tab === 'soundlab' && <SoundLabView />}
-        {tab === 'submit' && <DemoDropView user={user} onOpenAuth={() => setIsAuthModalOpen(true)} />}
-        {tab === 'manage' && isStaff(user) && <LabelPlatformView slug={sub} />}
-        {tab === 'manage' && !isStaff(user) && (
-          <div className="wrap">
-            <p className="notice notice--info" style={{ marginTop: 28 }} role="status">
-              <span>Label ops is for label staff. Sign in with a staff account, or ask a Cyntron admin for a role.</span>
-            </p>
-          </div>
-        )}
-        {tab === 'admin' && isStaff(user) && <AdminDashboard />}
+        <div className="page" key={tab}>
+          {tab === 'home' && <HomeView setCurrentTab={setCurrentTab} releases={RELEASES} artists={ARTISTS} />}
+          {tab === 'releases' && <ReleasesView releases={RELEASES} />}
+          {tab === 'artists' && <ArtistsView artists={ARTISTS} selectedId={sub} />}
+          {tab === 'soundlab' && <SoundLabView />}
+          {tab === 'submit' && <DemoDropView user={user} onOpenAuth={() => setIsAuthModalOpen(true)} />}
+          {tab === 'manage' && isStaff(user) && <LabelPlatformView slug={sub} />}
+          {tab === 'manage' && !isStaff(user) && (
+            <div className="wrap">
+              <p className="notice notice--info" style={{ marginTop: 28 }} role="status">
+                <span>Label ops is for label staff. Sign in with a staff account, or ask a Cyntron admin for a role.</span>
+              </p>
+            </div>
+          )}
+          {tab === 'admin' && isStaff(user) && <AdminDashboard />}
+        </div>
       </main>
 
       <Footer setCurrentTab={setCurrentTab} />
