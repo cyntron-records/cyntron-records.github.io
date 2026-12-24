@@ -79,12 +79,12 @@ export const SoundLabView: React.FC = () => {
 
   return (
     <div ref={page} className="wrap">
-      <div className="page-head" style={{ textAlign: 'center' }}>
-        <p className="eyebrow eyebrow--plain" style={{ justifyContent: 'center' }}>
-          <Radio size={12} aria-hidden="true" /> Sound Lab
+      <div className="page-head">
+        <p className="eyebrow">
+          <Radio size={14} aria-hidden="true" /> Sound Lab
         </p>
-        <h1 className="h1">Synth &amp; frequency lab</h1>
-        <p className="lede" style={{ marginInline: 'auto', textAlign: 'center' }}>
+        <h1 className="h1">Synth &amp; <em>frequency lab.</em></h1>
+        <p className="lede">
           Poke at the same oscillator, filter and drive chain our resident producers reach for.
           Six pads, one browser tab, no install.
         </p>

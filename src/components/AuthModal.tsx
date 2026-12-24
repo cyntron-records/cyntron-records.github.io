@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { AlertCircle, Lock, Mail, Music2, User, X } from 'lucide-react';
 
@@ -6,22 +6,52 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onLoginSuccess: (user: any, token: string) => void;
+  returnFocusRef: React.RefObject<HTMLElement | null>;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSuccess }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSuccess, returnFocusRef }) => {
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const card = cardRef.current;
+      if (!card) return;
+      const focusable = Array.from(
+        card.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((node) => node.getClientRects().length > 0);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !card.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !card.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
     };
+
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', onKey);
@@ -29,8 +59,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
     return () => {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', onKey);
+      const target = returnFocusRef.current;
+      if (target?.isConnected) target.focus({ preventScroll: true });
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, returnFocusRef]);
 
   if (!isOpen) return null;
 
@@ -64,7 +96,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="modal__card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <div ref={cardRef} className="modal__card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
         <button className="modal__close" onClick={onClose} aria-label="Close">
           <X aria-hidden="true" />
         </button>
@@ -94,7 +126,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
               <div style={{ position: 'relative' }}>
                 <User
                   aria-hidden="true"
-                  style={{ position: 'absolute', left: 11, top: '50%', translate: '0 -50%', width: 14, height: 14, color: 'var(--muted)' }}
+                  style={{ position: 'absolute', left: 13, top: '50%', translate: '0 -50%', width: 16, height: 16, color: 'var(--muted)' }}
                 />
                 <input
                   type="text"
@@ -104,7 +136,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Softmap"
                   className="input"
-                  style={{ paddingLeft: 33 }}
+                  style={{ paddingLeft: 38 }}
                 />
               </div>
             </div>
@@ -115,7 +147,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             <div style={{ position: 'relative' }}>
               <Mail
                 aria-hidden="true"
-                style={{ position: 'absolute', left: 11, top: '50%', translate: '0 -50%', width: 14, height: 14, color: 'var(--muted)' }}
+                style={{ position: 'absolute', left: 13, top: '50%', translate: '0 -50%', width: 16, height: 16, color: 'var(--muted)' }}
               />
               <input
                 type="email"
@@ -125,7 +157,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@domain.com"
                 className="input"
-                style={{ paddingLeft: 33 }}
+                style={{ paddingLeft: 38 }}
               />
             </div>
           </div>
@@ -135,7 +167,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             <div style={{ position: 'relative' }}>
               <Lock
                 aria-hidden="true"
-                style={{ position: 'absolute', left: 11, top: '50%', translate: '0 -50%', width: 14, height: 14, color: 'var(--muted)' }}
+                style={{ position: 'absolute', left: 13, top: '50%', translate: '0 -50%', width: 16, height: 16, color: 'var(--muted)' }}
               />
               <input
                 type="password"
@@ -144,7 +176,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 className="input"
-                style={{ paddingLeft: 33 }}
+                style={{ paddingLeft: 38 }}
               />
             </div>
           </div>

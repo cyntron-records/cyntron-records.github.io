@@ -91,7 +91,7 @@ const ReleaseForm: React.FC<{ demo: any; existing?: any; onSaved: () => void }> 
   return (
     <form onSubmit={submit} className="form release-form release-form__box">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span className="tag" style={{ color: 'var(--accent)' }}>Release form</span>
+        <span className="tag" style={{ color: 'var(--accent-ink)' }}>Release form</span>
         <button type="button" onClick={() => setOpen(false)} className="icon-btn" aria-label="Close form">
           <ChevronUp aria-hidden="true" />
         </button>
@@ -258,12 +258,12 @@ export const DemoDropView: React.FC<DemoDropViewProps> = ({ user, onOpenAuth }) 
 
   return (
     <div className="wrap">
-      <div className="page-head" style={{ textAlign: 'center' }}>
-        <p className="eyebrow eyebrow--plain" style={{ justifyContent: 'center' }}>
-          <Upload size={12} aria-hidden="true" /> Demo submissions
+      <div className="page-head">
+        <p className="eyebrow">
+          <Upload size={14} aria-hidden="true" /> Demo submissions
         </p>
-        <h1 className="h1">Demo drop</h1>
-        <p className="lede" style={{ marginInline: 'auto', textAlign: 'center' }}>
+        <h1 className="h1">Demo <em>drop.</em></h1>
+        <p className="lede">
           Send an unreleased track straight to the Cyntron A&amp;R review queue. We listen to everything.
         </p>
       </div>
@@ -362,7 +362,7 @@ export const DemoDropView: React.FC<DemoDropViewProps> = ({ user, onOpenAuth }) 
           </form>
         </div>
 
-        <div className="panel" style={{ position: 'sticky', top: 90 }}>
+        <div className="panel demo-side">
           <h2 className="panel__title">
             <Clock aria-hidden="true" /> Submission status
           </h2>
@@ -388,7 +388,7 @@ export const DemoDropView: React.FC<DemoDropViewProps> = ({ user, onOpenAuth }) 
 
                   {demo.feedback && (
                     <div className="demo-item__feedback">
-                      <span className="tag" style={{ display: 'block', marginBottom: 3, color: 'var(--accent)' }}>A&amp;R notes</span>
+                      <span className="tag" style={{ display: 'block', marginBottom: 3, color: 'var(--accent-ink)' }}>A&amp;R notes</span>
                       {demo.feedback}
                     </div>
                   )}
@@ -399,7 +399,7 @@ export const DemoDropView: React.FC<DemoDropViewProps> = ({ user, onOpenAuth }) 
 
                   <div className="demo-item__foot">
                     <span>Submitted {new Date(demo.createdAt).toLocaleDateString()}</span>
-                    {demo.rating > 0 && <span style={{ color: 'var(--accent)' }}>Rating {demo.rating} / 5</span>}
+                    {demo.rating > 0 && <span style={{ color: 'var(--accent-ink)' }}>Rating {demo.rating} / 5</span>}
                   </div>
                 </div>
               ))}

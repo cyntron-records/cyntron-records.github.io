@@ -726,7 +726,7 @@ export const DistroPanel: React.FC<Props> = ({ distro, error, labels, scopeId, b
             </p>
           )}
           {distro?.canConfigure && connExpanded && (
-            <form className="ops-form ops-form--conn" onSubmit={saveConnection}>
+            <form className="ops-form" onSubmit={saveConnection}>
               <div className="field">
                 <label className="label" htmlFor="lc-url">API URL</label>
                 <input
@@ -774,7 +774,7 @@ export const DistroPanel: React.FC<Props> = ({ distro, error, labels, scopeId, b
         </div>
       </div>
 
-      <div className="ops-panel ops-panel--queue">
+      <div className="ops-panel">
         <div className="ops-panel__head">
           <p className="ops-panel__title">
             <Send aria-hidden="true" /> Distribution queue
@@ -826,8 +826,8 @@ export const DistroPanel: React.FC<Props> = ({ distro, error, labels, scopeId, b
               row.explicit ? 'Explicit' : '',
               row.upc ? `UPC ${row.upc}` : '',
               row.catalogNumber ? `Cat. ${row.catalogNumber}` : '',
-              row.artworkUrl ? 'Art ✓' : '',
-              row.audioUrl || trackCount ? 'Audio ✓' : '',
+              row.artworkUrl ? 'Cover art' : '',
+              row.audioUrl ? 'Audio attached' : trackCount ? 'Track list' : '',
             ].filter(Boolean).join(' · ');
             return (
               <React.Fragment key={row.id}>

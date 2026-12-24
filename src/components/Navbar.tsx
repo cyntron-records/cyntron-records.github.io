@@ -57,7 +57,6 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user,
             <img className="brand__mark" src="/logo.png" alt="" width="32" height="32" />
             <span className="brand__word">
               Cyntron<b>.</b>
-              <small className="brand__sub">RECORDS</small>
             </span>
           </button>
 
@@ -76,7 +75,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user,
 
           <div className="nav__actions">
             {user ? (
-              <div className="user">
+              <div className="user" title={`${user.name || 'Account'} · ${roleSummary(user)}`}>
                 <span className="user__mark" aria-hidden="true">{user.name?.[0]?.toUpperCase() || 'U'}</span>
                 <span className="user__name">
                   {user.name}
@@ -87,9 +86,14 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user,
                 </button>
               </div>
             ) : (
-              <button onClick={onOpenAuth} className="btn btn--ghost btn--login">
-                <UserIcon aria-hidden="true" /> Artist portal
-              </button>
+              <>
+                <button onClick={onOpenAuth} className="btn btn--ghost btn--sm btn--login">
+                  <UserIcon aria-hidden="true" /> Sign in
+                </button>
+                <button onClick={() => go('submit')} className="btn btn--accent btn--sm nav__cta">
+                  Send demo
+                </button>
+              </>
             )}
 
             <button
@@ -116,7 +120,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user,
             ))}
             {!user && (
               <button onClick={() => { setOpen(false); onOpenAuth(); }} className="btn btn--solid">
-                <UserIcon aria-hidden="true" /> Artist portal
+                <UserIcon aria-hidden="true" /> Sign in
               </button>
             )}
           </div>

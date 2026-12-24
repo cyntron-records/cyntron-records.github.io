@@ -14,7 +14,7 @@ export const ReleasesView: React.FC<{ releases: Release[] }> = ({ releases }) =>
     <div ref={page}>
       <div className="wrap page-head">
         <p className="eyebrow">The catalog</p>
-        <h1 className="h1">Releases</h1>
+        <h1 className="h1">Every <em>release.</em></h1>
         <p className="lede">Everything out now from the Cyntron roster. Pick a record and press play.</p>
       </div>
 

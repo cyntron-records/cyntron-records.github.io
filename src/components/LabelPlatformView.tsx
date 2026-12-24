@@ -178,7 +178,7 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
 
   const distroRows = (distro?.releases || []).filter((row) => scopeId === ALL || row.labelId === scopeId);
 
-  // Live strip under the header: one ticker item per label, 9lives style.
+  // Live strip under the header: one ticker item per label.
   const tickerItems = useMemo(
     () =>
       labels.map((label) => {
@@ -294,7 +294,7 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
         <p className="eyebrow">
           <Building2 size={12} aria-hidden="true" /> Label operations
         </p>
-        <h1 className="h1">The desk</h1>
+        <h1 className="h1">The desk<span className="h1__dot">.</span></h1>
         <p className="lede">One page per label and imprint — release calendar, roster, submissions, distribution and team.</p>
       </div>
 

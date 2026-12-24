@@ -106,8 +106,8 @@ export const ArtistsView: React.FC<{ artists: Artist[]; selectedId?: string }> =
   return (
     <div ref={page}>
       <div className="wrap page-head">
-        <p className="eyebrow">The roster</p>
-        <h1 className="h1">Artists</h1>
+        <p className="eyebrow">Artists</p>
+        <h1 className="h1">The <em>roster.</em></h1>
         <p className="lede">The producers and DJs releasing through Cyntron Records.</p>
       </div>
 

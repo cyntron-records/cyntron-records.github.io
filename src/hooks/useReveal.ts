@@ -1,24 +1,24 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 
 /**
  * Fades and lifts anything marked [data-reveal] once, when it scrolls in.
- * One observer per page, unobserved as soon as it has played.
  *
- * Content may never stay hidden: if the observer is missing, motion is turned
- * down, or the page is not painting frames at all (background tab, throttled
- * renderer), every marked element is simply shown.
+ * The observer follows the element the ref is attached to, so a page that
+ * swaps its markup in place (artist detail to artist list and back) is re-armed
+ * at once. Content may never stay hidden: nodes already scrolled past are shown
+ * immediately, new nodes are picked up as they mount, and if the observer is
+ * missing, motion is turned down, or the page is not painting frames at all,
+ * every marked element is simply shown.
  */
 export function useReveal<T extends HTMLElement = HTMLDivElement>() {
-  const ref = useRef<T | null>(null);
+  const [root, setRoot] = useState<T | null>(null);
+  const ref = useCallback((node: T | null) => setRoot(node), []);
 
   useLayoutEffect(() => {
-    const root = ref.current;
     if (!root) return;
 
-    const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-reveal]'));
-    if (!nodes.length) return;
-
-    const showAll = () => nodes.forEach((node) => node.classList.add('is-in'));
+    const all = () => Array.from(root.querySelectorAll<HTMLElement>('[data-reveal]'));
+    const showAll = () => all().forEach((node) => node.classList.add('is-in'));
 
     if (
       typeof IntersectionObserver === 'undefined' ||
@@ -38,7 +38,25 @@ export function useReveal<T extends HTMLElement = HTMLDivElement>() {
       },
       { threshold: 0.08, rootMargin: '0px 0px -6% 0px' },
     );
-    nodes.forEach((node) => observer.observe(node));
+
+    const armed = new WeakSet<HTMLElement>();
+    const arm = () => {
+      for (const node of all()) {
+        if (node.classList.contains('is-in') || armed.has(node)) continue;
+        // Already scrolled past (deep link, restored scroll, longer list): show it now.
+        if (node.getBoundingClientRect().bottom < 0) {
+          node.classList.add('is-in');
+          continue;
+        }
+        armed.add(node);
+        observer.observe(node);
+      }
+    };
+    arm();
+
+    // Lists and detail panels can change inside the same page; pick up new nodes.
+    const mutations = new MutationObserver(arm);
+    mutations.observe(root, { childList: true, subtree: true });
 
     // A page that never paints a frame cannot run its observer either.
     let painted = false;
@@ -51,10 +69,11 @@ export function useReveal<T extends HTMLElement = HTMLDivElement>() {
 
     return () => {
       observer.disconnect();
+      mutations.disconnect();
       cancelAnimationFrame(frame);
       window.clearTimeout(watchdog);
     };
-  }, []);
+  }, [root]);
 
   return ref;
 }

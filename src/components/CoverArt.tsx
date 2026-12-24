@@ -4,15 +4,16 @@ import { spotifyEmbed } from '../data';
 
 /**
  * Release artwork is generated from the release id: deterministic CSS
- * patterns in the label palette. No image requests, no layout shift.
+ * patterns on modern dark palettes. No image requests, no layout shift.
  */
 const PALETTES: [string, string][] = [
-  ['#1c1618', '#c62d2f'],
-  ['#171a1b', '#c9a25e'],
-  ['#1b1712', '#b4552f'],
-  ['#151417', '#8b3654'],
-  ['#161b18', '#6c8b74'],
-  ['#1a1512', '#d0763a'],
+  ['#141117', '#ff5b4f'],
+  ['#0f1a2d', '#6fa8ff'],
+  ['#1b140e', '#e9a15b'],
+  ['#1a1120', '#d17bff'],
+  ['#0e1b18', '#5fd5a3'],
+  ['#22100f', '#f0453d'],
+  ['#111216', '#d9d9de'],
 ];
 
 const PATTERNS = ['rings', 'dots', 'stripes', 'field'] as const;
@@ -36,8 +37,8 @@ interface CoverArtProps {
 
 export const CoverArt: React.FC<CoverArtProps> = ({ seed, title, meta, compact, className }) => {
   const h = hash(seed);
-  const [c1, c2] = PALETTES[h % PALETTES.length];
-  const pattern = PATTERNS[(h >> 3) % PATTERNS.length];
+  const [c1, c2] = PALETTES[(h >>> 12) % PALETTES.length];
+  const pattern = PATTERNS[(h >>> 15) % PATTERNS.length];
 
   return (
     <div
@@ -50,7 +51,7 @@ export const CoverArt: React.FC<CoverArtProps> = ({ seed, title, meta, compact, 
         <span>Cyntron Records</span>
         <span>CR</span>
       </span>
-      <span>
+      <span className="cover__foot">
         <span className="cover__title">{title}</span>
         {meta ? <span className="cover__sub">{meta}</span> : null}
       </span>

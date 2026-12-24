@@ -15,6 +15,9 @@ const splitStat = (value: string) => {
   return match ? { count: Number(match[1]), suffix: match[2] } : null;
 };
 
+// Circular label copy printed around the hero disc, like a record's edge text.
+const SEAL_LINE = 'CYNTON RECORDS · INDEPENDENT SOUND ·';
+
 export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, artists }) => {
   const page = useReveal<HTMLDivElement>();
   const [activeId, setActiveId] = useState(releases[0]?.id ?? '');
@@ -70,10 +73,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
       const bounds = element.getBoundingClientRect();
       const x = (clientX - bounds.left) / bounds.width;
       const y = (clientY - bounds.top) / bounds.height;
-      element.style.setProperty('--tilt-x', `${(0.5 - y) * 5}deg`);
-      element.style.setProperty('--tilt-y', `${(x - 0.5) * 5}deg`);
-      element.style.setProperty('--px', `${x * 100}%`);
-      element.style.setProperty('--py', `${y * 100}%`);
+      element.style.setProperty('--tilt-x', `${(0.5 - y) * 6}deg`);
+      element.style.setProperty('--tilt-y', `${(x - 0.5) * 6}deg`);
     });
   };
 
@@ -83,75 +84,101 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
     event.currentTarget.style.setProperty('--tilt-y', '0deg');
   };
 
-  const ticker = [...artists.map((artist) => artist.name), 'Open worldwide', 'Free to use', 'Independent'];
+  const tape = [...artists.map((artist) => artist.name), 'Open worldwide', 'Free to use', 'Independent by nature'];
 
   return (
     <div ref={page}>
       <section className="hero">
-        <div className="wrap hero__grid">
-          <div>
-            <p className="eyebrow">Independent label · Open worldwide</p>
-            <h1 className="hero__title">
-              <span className="hero-line"><span>Cyntron</span></span>
-              <span className="hero-line"><span><em>Records</em></span></span>
-            </h1>
-            <p className="hero__lede">Independent sound. A wider stage.</p>
-            <p className="hero__desc">
-              {LABEL.about} Free to use, open to artists everywhere.
-            </p>
-            <div className="hero__actions">
-              <button onClick={() => setCurrentTab('submit')} className="btn btn--accent">
-                <Upload aria-hidden="true" /> Submit a demo
-              </button>
-              <button onClick={() => setCurrentTab('releases')} className="btn btn--text">
-                Explore releases <ArrowRight aria-hidden="true" />
-              </button>
-            </div>
-            <div className="hero__meta">
-              <span>{artists.length} artists on the roster</span>
-              <span>{releases.length} releases out now</span>
-            </div>
-          </div>
+        <div className="wrap wrap--wide">
+          <div className="hero__stage">
+            <div className="hero__copy">
+              <p className="hero__kicker">
+                <span className="hero__kicker-dot" aria-hidden="true" />
+                Cyntron Records · Independent label
+              </p>
+              <h1 className="hero__title">
+                <span className="hero-line"><span>Made to</span></span>
+                <span className="hero-line hero-line--serif"><span><em>be heard.</em></span></span>
+              </h1>
 
-          {featured && (
-            <div className="feature" data-parallax onPointerMove={handleTilt} onPointerLeave={resetTilt}>
-              <div className="feature__frame">
-                <img
-                  className="feature__img"
-                  src={`/${featured.image}`}
-                  alt={`${featured.name} artwork`}
-                  width="606"
-                  height="609"
-                  decoding="async"
-                  fetchPriority="high"
-                />
-                <span className="feature__sheen" aria-hidden="true" />
-                <div className="feature__tag">On the roster</div>
-                <div className="feature__caption">
-                  <small>{featured.genre}{featured.origin ? ` · ${featured.origin}` : ''}</small>
-                  <strong>{featured.name}</strong>
+              <div className="hero__foot">
+                <p className="hero__desc">
+                  {LABEL.about} Free to use, open to artists everywhere.
+                </p>
+                <div className="hero__actions">
+                  <button onClick={() => setCurrentTab('submit')} className="btn btn--accent btn--lg">
+                    <Upload aria-hidden="true" /> Submit a demo
+                  </button>
+                  <button onClick={() => setCurrentTab('releases')} className="btn btn--ghost btn--lg">
+                    Explore releases <ArrowRight aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="hero__meta">
+                  <span>{artists.length} artists on the roster</span>
+                  <span>{releases.length} releases out now</span>
                 </div>
               </div>
-              <span className="feature__note">CR—01</span>
             </div>
-          )}
+
+            {featured && (
+              <div className="hero__art" data-parallax>
+                <div className="hero__disc" aria-hidden="true">
+                  <svg className="hero__seal" viewBox="0 0 400 400" focusable="false">
+                    <defs>
+                      <path
+                        id="cyntron-seal-path"
+                        d="M200,200 m-158,0 a158,158 0 1,1 316,0 a158,158 0 1,1 -316,0"
+                      />
+                    </defs>
+                    <text className="hero__seal-text" textAnchor="middle">
+                      <textPath href="#cyntron-seal-path" startOffset="25%">{SEAL_LINE}</textPath>
+                    </text>
+                    <text className="hero__seal-text" textAnchor="middle">
+                      <textPath href="#cyntron-seal-path" startOffset="75%">{SEAL_LINE}</textPath>
+                    </text>
+                  </svg>
+                </div>
+                <div className="vinyl" aria-hidden="true">
+                  <span className="vinyl__label">
+                    <img src="/logo.png" alt="" width="160" height="160" decoding="async" />
+                  </span>
+                </div>
+                <div className="feature" onPointerMove={handleTilt} onPointerLeave={resetTilt}>
+                  <div className="feature__frame">
+                    <img
+                      className="feature__img"
+                      src={`/${featured.image}`}
+                      alt={`${featured.name} artwork`}
+                      width="606"
+                      height="609"
+                      decoding="async"
+                      fetchPriority="high"
+                    />
+                    <div className="feature__caption">
+                      <small>{featured.genre}{featured.origin ? ` · ${featured.origin}` : ''}</small>
+                      <strong>{featured.name}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="tape" aria-hidden="true">
+          <div className="tape__track">
+            {[...tape, ...tape].map((item, index) => (
+              <span className="tape__item" key={`${item}-${index}`}>{item}</span>
+            ))}
+          </div>
         </div>
 
         <div className="wrap">
-          <div className="ticker" aria-hidden="true">
-            <div className="ticker__track">
-              {[...ticker, ...ticker].map((item, index) => (
-                <span className="ticker__item" key={`${item}-${index}`}>{item}</span>
-              ))}
-            </div>
-          </div>
-
           <div className="stats" ref={statsRef} aria-label="Label highlights">
             {LABEL.stats.map((stat, index) => {
               const parsed = splitStat(stat.value);
               return (
                 <div className="stat" data-reveal style={{ '--i': index } as React.CSSProperties} key={stat.label}>
-                  <span className="stat__idx" aria-hidden="true">0{index + 1}</span>
                   <strong
                     className="stat__num"
                     {...(parsed ? { 'data-count': parsed.count, 'data-suffix': parsed.suffix } : {})}
@@ -163,7 +190,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
               );
             })}
             <div className="stat" data-reveal style={{ '--i': 3 } as React.CSSProperties}>
-              <span className="stat__idx" aria-hidden="true">04</span>
               <strong className="stat__num">Worldwide</strong>
               <span className="stat__label">Independent by nature</span>
             </div>
@@ -176,7 +202,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
           <div className="section-head" data-reveal>
             <div>
               <p className="eyebrow">The catalog</p>
-              <h2 className="h2">Out in the world<em>.</em></h2>
+              <h2 className="h2">Out in the <em>world.</em></h2>
             </div>
             <button onClick={() => setCurrentTab('releases')} className="btn btn--text">
               All releases <ArrowUpRight aria-hidden="true" />
@@ -185,7 +211,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
 
           <div className="catalog">
             <div className="catalog__list" data-reveal>
-              {releases.map((release, index) => {
+              {releases.map((release) => {
                 const isActive = release.id === active?.id;
                 return (
                   <button
@@ -194,13 +220,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
                     className={`rel-row${isActive ? ' rel-row--active' : ''}`}
                     aria-pressed={isActive}
                   >
-                    <span className="rel-row__idx">0{index + 1}</span>
                     <span className="rel-row__thumb">
                       <CoverArt seed={release.id} title={release.title} compact />
                     </span>
-                    <span style={{ minWidth: 0 }}>
-                      <span className="rel-row__title" style={{ display: 'block' }}>{release.title}</span>
-                      <span className="rel-row__meta" style={{ display: 'block' }}>{release.artist}</span>
+                    <span className="rel-row__text">
+                      <span className="rel-row__title">{release.title}</span>
+                      <span className="rel-row__meta">{release.artist}</span>
                     </span>
                     <span className="rel-row__dot" aria-hidden="true" />
                   </button>
@@ -244,7 +269,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
           <div className="section-head" data-reveal>
             <div>
               <p className="eyebrow">The people behind the sound</p>
-              <h2 className="h2">Meet the roster<em>.</em></h2>
+              <h2 className="h2">Meet the <em>roster.</em></h2>
             </div>
             <button onClick={() => setCurrentTab('artists')} className="btn btn--text">
               All artists <ArrowUpRight aria-hidden="true" />
@@ -260,7 +285,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
                 data-reveal
                 style={{ '--i': index } as React.CSSProperties}
               >
-                <span className="roster__idx" aria-hidden="true">0{index + 1}</span>
                 <span className="roster__thumb">
                   {artist.image ? (
                     <img src={`/${artist.image}`} alt="" width="92" height="92" loading="lazy" decoding="async" />
@@ -284,14 +308,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
           <div className="section-head" data-reveal>
             <div>
               <p className="eyebrow">What we do</p>
-              <h2 className="h2">Release work, done properly<em>.</em></h2>
+              <h2 className="h2">Release work, <em>done properly.</em></h2>
             </div>
           </div>
 
           <div className="services">
             {LABEL.services.map((service, index) => (
               <div className="service" key={service.title} data-reveal style={{ '--i': index } as React.CSSProperties}>
-                <span className="service__idx">0{index + 1}</span>
                 <h3 className="service__title">{service.title}</h3>
                 <p className="service__text">{service.text}</p>
               </div>
@@ -301,18 +324,41 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
       </section>
 
       <section className="cta">
-        <span className="cta__word" data-parallax aria-hidden="true">CR</span>
         <div className="wrap cta__inner" data-reveal>
-          <div>
+          <div className="cta__lead">
             <p className="eyebrow">A&amp;R submissions</p>
-            <h2 className="cta__title">Make something<br />we should hear.</h2>
-          </div>
-          <div className="cta__aside">
-            <p>
+            <h2 className="cta__title">Make something<br /><span>we should hear.</span></h2>
+            <p className="cta__note">
               Send your unreleased track to our A&amp;R team. We’re open to new sounds and artists from
               anywhere in the world.
             </p>
-            <button onClick={() => setCurrentTab('submit')} className="btn btn--light">
+          </div>
+          <div className="cta__slip">
+            <p className="cta__slip-label">What to send</p>
+            <ol className="cta__steps">
+              <li>
+                <span className="cta__num" aria-hidden="true">01</span>
+                <div>
+                  <strong>Track title and genre</strong>
+                  <span>Tell us what it is and where it fits.</span>
+                </div>
+              </li>
+              <li>
+                <span className="cta__num" aria-hidden="true">02</span>
+                <div>
+                  <strong>A private link</strong>
+                  <span>SoundCloud, Google Drive or Dropbox — something we can open.</span>
+                </div>
+              </li>
+              <li>
+                <span className="cta__num" aria-hidden="true">03</span>
+                <div>
+                  <strong>Artist bio and track notes</strong>
+                  <span>Your setup, your influences, and the story behind the track.</span>
+                </div>
+              </li>
+            </ol>
+            <button onClick={() => setCurrentTab('submit')} className="btn btn--accent btn--lg">
               Submit your demo <ArrowRight aria-hidden="true" />
             </button>
           </div>

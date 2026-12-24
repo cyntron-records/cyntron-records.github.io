@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { AuthModal } from './components/AuthModal';
@@ -24,6 +24,7 @@ export default function App() {
   const [route, setRoute] = useState(parseHash);
   const [user, setUser] = useState<any>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const authTrigger = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const onHash = () => {
@@ -46,6 +47,13 @@ export default function App() {
 
   const setCurrentTab = (tab: string) => {
     window.location.hash = tab === 'home' ? '#/' : `#/${tab}`;
+  };
+
+  // Remember what opened the sign-in dialog so focus can go back there on close.
+  const openAuth = () => {
+    const active = document.activeElement;
+    authTrigger.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    setIsAuthModalOpen(true);
   };
 
   const handleLoginSuccess = (userData: any, token: string) => {
@@ -72,7 +80,7 @@ export default function App() {
         currentTab={tab}
         setCurrentTab={setCurrentTab}
         user={user}
-        onOpenAuth={() => setIsAuthModalOpen(true)}
+        onOpenAuth={openAuth}
         onLogout={handleLogout}
       />
 
@@ -82,7 +90,7 @@ export default function App() {
           {tab === 'releases' && <ReleasesView releases={RELEASES} />}
           {tab === 'artists' && <ArtistsView artists={ARTISTS} selectedId={sub} />}
           {tab === 'soundlab' && <SoundLabView />}
-          {tab === 'submit' && <DemoDropView user={user} onOpenAuth={() => setIsAuthModalOpen(true)} />}
+          {tab === 'submit' && <DemoDropView user={user} onOpenAuth={openAuth} />}
           {tab === 'manage' && isStaff(user) && <LabelPlatformView slug={sub} />}
           {tab === 'manage' && !isStaff(user) && (
             <div className="wrap">
@@ -101,6 +109,7 @@ export default function App() {
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         onLoginSuccess={handleLoginSuccess}
+        returnFocusRef={authTrigger}
       />
     </div>
   );

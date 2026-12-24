@@ -73,7 +73,7 @@ export const AdminDashboard: React.FC = () => {
         <p className="eyebrow">
           <Shield size={12} aria-hidden="true" /> Label management
         </p>
-        <h1 className="h1">A&amp;R desk</h1>
+        <h1 className="h1">A&amp;R desk<span className="h1__dot">.</span></h1>
         <p className="lede">Every demo in the queue, with review status, scores and notes in one place.</p>
       </div>
 
