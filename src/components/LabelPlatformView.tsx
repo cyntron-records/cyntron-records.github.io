@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ArrowUpRight, Building2, Inbox, Music, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
 import { api } from '../api';
+import { CountUp } from './CountUp';
 import { DistroPanel, type DistroState } from './DistroPanel';
+import { Segmented } from './Segmented';
 import { TeamPanel, type TeamMember } from './TeamPanel';
 import type { RoleOption } from '../roles';
 
@@ -39,6 +41,9 @@ type TabId = (typeof TABS)[number]['id'];
 const RELEASE_STATUSES = ['Planned', 'In production', 'Delivered', 'Scheduled', 'Released', 'On hold'];
 const ROSTER_STATUSES = ['active', 'prospect', 'on-hold'];
 const TODAY = new Date().toISOString().slice(0, 10);
+/** A release counts as upcoming until it is out or on hold and its date is today or later. */
+const isUpcomingRelease = (release: { status: string; releaseDate: string }) =>
+  release.status !== 'Released' && release.status !== 'On hold' && release.releaseDate >= TODAY;
 /** Sheet label names are free text ("BS Records", "B.S. Records "), and "Records" is often dropped. */
 const normName = (value: string) => (value || '').toLowerCase().replace(/[^a-z0-9]+/g, '').replace(/records$/, '');
 const KIND_LABEL: Record<string, string> = { parent: 'Parent label', label: 'Label', sublabel: 'Sublabel' };
@@ -173,9 +178,28 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
 
   const distroRows = (distro?.releases || []).filter((row) => scopeId === ALL || row.labelId === scopeId);
 
-  const upcoming = scoped.releases.filter(
-    (release) => release.status !== 'Released' && release.status !== 'On hold' && release.releaseDate >= TODAY,
-  ).length;
+  // Live strip under the header: one ticker item per label, 9lives style.
+  const tickerItems = useMemo(
+    () =>
+      labels.map((label) => {
+        const rels = releases.filter((release) => release.labelId === label.id);
+        const queue = (distro?.releases || []).filter((row) => row.labelId === label.id);
+        const review = demos.filter((demo) => demo.labelId === label.id && demo.status === 'Pending');
+        const up = rels.filter(isUpcomingRelease).length;
+        return { id: label.id, name: label.name, accent: label.accent, releases: rels.length, queue: queue.length, upcoming: up, review: review.length };
+      }),
+    [labels, releases, demos, distro],
+  );
+
+  // Repeat the items so a 1–2 label desk still fills the strip and loops cleanly.
+  const tickerLoop = useMemo(() => {
+    if (!tickerItems.length) return [];
+    const repeats = Math.max(1, Math.ceil(8 / tickerItems.length));
+    const base = Array.from({ length: repeats }, () => tickerItems).flat();
+    return [...base, ...base];
+  }, [tickerItems]);
+
+  const upcoming = scoped.releases.filter(isUpcomingRelease).length;
   const released = scoped.releases.filter((release) => release.status === 'Released').length;
   const pending = scoped.demos.filter((demo) => demo.status === 'Pending').length;
 
@@ -265,7 +289,7 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
   };
 
   return (
-    <div className="wrap">
+    <div className="wrap wrap--desk">
       <div className="page-head">
         <p className="eyebrow">
           <Building2 size={12} aria-hidden="true" /> Label operations
@@ -274,7 +298,7 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
         <p className="lede">One page per label and imprint — release calendar, roster, submissions, distribution and team.</p>
       </div>
 
-      <div className="ops">
+      <div className={`ops${activeTab === 'distro' ? ' ops--distro' : ''}`}>
         <nav className="ops-tabs" aria-label="Labels">
           {labels.map((label) => {
             const isActive = label.slug === active?.slug;
@@ -315,40 +339,52 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                     : active.tagline || 'Label in the Cyntron family'}
                 </p>
               </div>
-              <div className="filters" role="group" aria-label="Label page area">
-                {visibleTabs.map((item) => (
-                  <button
-                    type="button"
-                    key={item.id}
-                    onClick={() => setTab(item.id)}
-                    className={`filter${activeTab === item.id ? ' filter--active' : ''}`}
-                    aria-pressed={activeTab === item.id}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-                <button type="button" onClick={() => void Promise.all([load(), loadDistro()])} className="icon-btn" aria-label="Refresh desk" title="Refresh">
+              <div className="ops-head__tools">
+                <Segmented
+                  options={visibleTabs.map((item) => ({ id: item.id, label: item.label }))}
+                  value={activeTab}
+                  onChange={(id) => setTab(id as TabId)}
+                  ariaLabel="Label page area"
+                />
+                <button type="button" onClick={() => void Promise.all([load(), loadDistro()])} className="icon-btn ops-refresh" aria-label="Refresh desk" title="Refresh">
                   <RefreshCw aria-hidden="true" />
                 </button>
               </div>
             </div>
 
+            {tickerLoop.length > 0 && (
+              <div className="ops-ticker" aria-hidden="true">
+                <div className="ops-ticker__track">
+                  {tickerLoop.map((item, index) => (
+                    <span className="ops-ticker__item" key={`${item.id}-${index}`}>
+                      <span className="ops-ticker__dot" style={{ background: item.accent }} />
+                      <strong>{item.name}</strong>
+                      <span>{item.releases} {item.releases === 1 ? 'release' : 'releases'}</span>
+                      {item.upcoming > 0 && <span className="ops-ticker__up">↗ {item.upcoming} upcoming</span>}
+                      <span>{item.queue} in distro</span>
+                      {item.review > 0 && <span className="ops-ticker__hot">{item.review} to review</span>}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="kpis">
               <div className="kpi">
                 <p className="kpi__label">{headline.label}</p>
-                <p className="kpi__value">{headline.value}</p>
+                <p className="kpi__value"><CountUp value={headline.value} /></p>
               </div>
               <div className="kpi kpi--accent">
                 <p className="kpi__label">Upcoming</p>
-                <p className="kpi__value">{kpiUpcoming}</p>
+                <p className="kpi__value"><CountUp value={kpiUpcoming} /></p>
               </div>
               <div className="kpi kpi--ok">
                 <p className="kpi__label">Released</p>
-                <p className="kpi__value">{kpiReleased}</p>
+                <p className="kpi__value"><CountUp value={kpiReleased} /></p>
               </div>
               <div className="kpi kpi--warn">
                 <p className="kpi__label">Inbox to review</p>
-                <p className="kpi__value">{pending}</p>
+                <p className="kpi__value"><CountUp value={pending} /></p>
               </div>
             </div>
 
@@ -370,24 +406,13 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                     <Music aria-hidden="true" /> Release calendar
                   </p>
                   <div className="ops-panel__tools">
-                    <div className="filters" role="group" aria-label="Release source">
-                      <button
-                        type="button"
-                        onClick={() => setSource('tracker')}
-                        className={`filter${source === 'tracker' ? ' filter--active' : ''}`}
-                        aria-pressed={source === 'tracker'}
-                      >
-                        Tracker
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSource('desk')}
-                        className={`filter${source === 'desk' ? ' filter--active' : ''}`}
-                        aria-pressed={source === 'desk'}
-                      >
-                        Desk
-                      </button>
-                    </div>
+                    <Segmented
+                      size="sm"
+                      options={[{ id: 'tracker', label: 'Tracker' }, { id: 'desk', label: 'Desk' }]}
+                      value={source}
+                      onChange={(id) => setSource(id as 'tracker' | 'desk')}
+                      ariaLabel="Release source"
+                    />
                     {source === 'tracker' && tracker.sheetUrl && (
                       <a className="btn btn--ghost" href={tracker.sheetUrl} target="_blank" rel="noopener noreferrer">
                         Open sheet
@@ -464,60 +489,6 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                     </>
                   ) : (
                     <>
-                      {scoped.releases.length === 0 && <p className="ops-empty">No local releases yet. Add the first one.</p>}
-                      {scoped.releases.map((release) => {
-                        const editable = canEditFor(release.labelId);
-                        return (
-                          <div className="ops-row" key={release.id}>
-                            <span className="ops-art" style={{ background: accentOf(release.labelId) }} aria-hidden="true">
-                              {release.title.charAt(0).toUpperCase()}
-                            </span>
-                            <div className="ops-row__main">
-                              <p className="ops-row__title">{release.title}</p>
-                              <p className="ops-row__meta">
-                                {release.artistName || 'No artist set'} · {nameOf(release.labelId)}
-                                {release.releaseDate ? ` · ${release.releaseDate}` : ' · no date'}
-                              </p>
-                            </div>
-                            <select
-                              className="input ops-row__ctl"
-                              value={release.status}
-                              onChange={(event) => patchRelease(release.id, { status: event.target.value })}
-                              aria-label={`Status for ${release.title}`}
-                              disabled={busy || !editable}
-                            >
-                              {RELEASE_STATUSES.map((status) => (
-                                <option key={status} value={status}>{status}</option>
-                              ))}
-                            </select>
-                            <select
-                              className="input ops-row__ctl"
-                              value={release.labelId}
-                              onChange={(event) => patchRelease(release.id, { labelId: event.target.value }, 'Release moved.')}
-                              aria-label={`Label for ${release.title}`}
-                              disabled={busy || !editable}
-                            >
-                              {editableLabels.map((label) => (
-                                <option key={label.id} value={label.id}>{label.name}</option>
-                              ))}
-                            </select>
-                            {canAdminFor(release.labelId) ? (
-                              <button
-                                type="button"
-                                className="icon-btn ops-row__del"
-                                onClick={() => removeRelease(release)}
-                                aria-label={`Delete ${release.title}`}
-                                title="Delete release"
-                              >
-                                <Trash2 aria-hidden="true" />
-                              </button>
-                            ) : (
-                              <span aria-hidden="true" />
-                            )}
-                          </div>
-                        );
-                      })}
-
                       {form === 'release' && (
                         <form className="ops-form" onSubmit={submitRelease}>
                           <div className="field">
@@ -612,6 +583,60 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                           </div>
                         </form>
                       )}
+                      {scoped.releases.length === 0 && <p className="ops-empty">No local releases yet. Add the first one.</p>}
+                      {scoped.releases.map((release) => {
+                        const editable = canEditFor(release.labelId);
+                        return (
+                          <div className="ops-row" key={release.id}>
+                            <span className="ops-art" style={{ background: accentOf(release.labelId) }} aria-hidden="true">
+                              {release.title.charAt(0).toUpperCase()}
+                            </span>
+                            <div className="ops-row__main">
+                              <p className="ops-row__title">{release.title}</p>
+                              <p className="ops-row__meta">
+                                {release.artistName || 'No artist set'} · {nameOf(release.labelId)}
+                                {release.releaseDate ? ` · ${release.releaseDate}` : ' · no date'}
+                              </p>
+                            </div>
+                            <select
+                              className="input ops-row__ctl"
+                              value={release.status}
+                              onChange={(event) => patchRelease(release.id, { status: event.target.value })}
+                              aria-label={`Status for ${release.title}`}
+                              disabled={busy || !editable}
+                            >
+                              {RELEASE_STATUSES.map((status) => (
+                                <option key={status} value={status}>{status}</option>
+                              ))}
+                            </select>
+                            <select
+                              className="input ops-row__ctl"
+                              value={release.labelId}
+                              onChange={(event) => patchRelease(release.id, { labelId: event.target.value }, 'Release moved.')}
+                              aria-label={`Label for ${release.title}`}
+                              disabled={busy || !editable}
+                            >
+                              {editableLabels.map((label) => (
+                                <option key={label.id} value={label.id}>{label.name}</option>
+                              ))}
+                            </select>
+                            {canAdminFor(release.labelId) ? (
+                              <button
+                                type="button"
+                                className="icon-btn ops-row__del"
+                                onClick={() => removeRelease(release)}
+                                aria-label={`Delete ${release.title}`}
+                                title="Delete release"
+                              >
+                                <Trash2 aria-hidden="true" />
+                              </button>
+                            ) : (
+                              <span aria-hidden="true" />
+                            )}
+                          </div>
+                        );
+                      })}
+
                     </>
                   )}
                 </div>
@@ -631,59 +656,6 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                   )}
                 </div>
                 <div className="ops-panel__body">
-                  {scoped.artists.length === 0 && <p className="ops-empty">Nothing signed to this label yet.</p>}
-                  {scoped.artists.map((artist) => {
-                    const editable = canEditFor(artist.labelId);
-                    return (
-                      <div className="ops-row" key={artist.id}>
-                        <span className="ops-mono" style={{ color: accentOf(artist.labelId), background: 'var(--surface-2)' }} aria-hidden="true">
-                          {artist.name.charAt(0).toUpperCase()}
-                        </span>
-                        <div className="ops-row__main">
-                          <p className="ops-row__title">{artist.name}</p>
-                          <p className="ops-row__meta">
-                            {[artist.genre, artist.country, artist.email].filter(Boolean).join(' · ') || 'No artist details yet'}
-                          </p>
-                        </div>
-                        <select
-                          className="input ops-row__ctl"
-                          value={artist.labelId}
-                          onChange={(event) => patchArtist(artist.id, { labelId: event.target.value })}
-                          aria-label={`Label for ${artist.name}`}
-                          disabled={busy || !editable}
-                        >
-                          {editableLabels.map((label) => (
-                            <option key={label.id} value={label.id}>{label.name}</option>
-                          ))}
-                        </select>
-                        <select
-                          className="input ops-row__ctl"
-                          value={artist.status}
-                          onChange={(event) => patchArtist(artist.id, { status: event.target.value })}
-                          aria-label={`Roster status for ${artist.name}`}
-                          disabled={busy || !editable}
-                        >
-                          {ROSTER_STATUSES.map((status) => (
-                            <option key={status} value={status}>{status}</option>
-                          ))}
-                        </select>
-                        {canAdminFor(artist.labelId) ? (
-                          <button
-                            type="button"
-                            className="icon-btn ops-row__del"
-                            onClick={() => removeArtist(artist)}
-                            aria-label={`Remove ${artist.name}`}
-                            title="Remove from roster"
-                          >
-                            <Trash2 aria-hidden="true" />
-                          </button>
-                        ) : (
-                          <span aria-hidden="true" />
-                        )}
-                      </div>
-                    );
-                  })}
-
                   {form === 'artist' && (
                     <form className="ops-form" onSubmit={submitArtist}>
                       <div className="field">
@@ -759,6 +731,59 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                       </div>
                     </form>
                   )}
+                  {scoped.artists.length === 0 && <p className="ops-empty">Nothing signed to this label yet.</p>}
+                  {scoped.artists.map((artist) => {
+                    const editable = canEditFor(artist.labelId);
+                    return (
+                      <div className="ops-row" key={artist.id}>
+                        <span className="ops-mono" style={{ color: accentOf(artist.labelId), background: 'var(--surface-2)' }} aria-hidden="true">
+                          {artist.name.charAt(0).toUpperCase()}
+                        </span>
+                        <div className="ops-row__main">
+                          <p className="ops-row__title">{artist.name}</p>
+                          <p className="ops-row__meta">
+                            {[artist.genre, artist.country, artist.email].filter(Boolean).join(' · ') || 'No artist details yet'}
+                          </p>
+                        </div>
+                        <select
+                          className="input ops-row__ctl"
+                          value={artist.labelId}
+                          onChange={(event) => patchArtist(artist.id, { labelId: event.target.value })}
+                          aria-label={`Label for ${artist.name}`}
+                          disabled={busy || !editable}
+                        >
+                          {editableLabels.map((label) => (
+                            <option key={label.id} value={label.id}>{label.name}</option>
+                          ))}
+                        </select>
+                        <select
+                          className="input ops-row__ctl"
+                          value={artist.status}
+                          onChange={(event) => patchArtist(artist.id, { status: event.target.value })}
+                          aria-label={`Roster status for ${artist.name}`}
+                          disabled={busy || !editable}
+                        >
+                          {ROSTER_STATUSES.map((status) => (
+                            <option key={status} value={status}>{status}</option>
+                          ))}
+                        </select>
+                        {canAdminFor(artist.labelId) ? (
+                          <button
+                            type="button"
+                            className="icon-btn ops-row__del"
+                            onClick={() => removeArtist(artist)}
+                            aria-label={`Remove ${artist.name}`}
+                            title="Remove from roster"
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <span aria-hidden="true" />
+                        )}
+                      </div>
+                    );
+                  })}
+
                 </div>
               </div>
             )}

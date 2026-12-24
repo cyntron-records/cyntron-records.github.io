@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { AlertCircle, RefreshCw, Search, Shield, Sparkles } from 'lucide-react';
+import { CountUp } from './CountUp';
+import { Segmented } from './Segmented';
 
 const STATUSES = ['All', 'Pending', 'Shortlisted', 'Signed', 'Reviewed', 'Rejected'];
 
@@ -79,15 +81,15 @@ export const AdminDashboard: React.FC = () => {
         <div className="kpis" style={{ marginTop: 28 }}>
           <div className="kpi">
             <p className="kpi__label">Total submissions</p>
-            <p className="kpi__value">{totalCount}</p>
+            <p className="kpi__value"><CountUp value={totalCount} /></p>
           </div>
           <div className="kpi kpi--warn">
             <p className="kpi__label">Pending review</p>
-            <p className="kpi__value">{pendingCount}</p>
+            <p className="kpi__value"><CountUp value={pendingCount} /></p>
           </div>
           <div className="kpi kpi--ok">
             <p className="kpi__label">Signed</p>
-            <p className="kpi__value">{signedCount}</p>
+            <p className="kpi__value"><CountUp value={signedCount} /></p>
           </div>
           <div className="kpi kpi--accent">
             <p className="kpi__label">Average score</p>
@@ -107,18 +109,13 @@ export const AdminDashboard: React.FC = () => {
               aria-label="Search submissions"
             />
           </div>
-          <div className="filters" role="group" aria-label="Filter by status">
-            {STATUSES.map((status) => (
-              <button
-                key={status}
-                onClick={() => setStatusFilter(status)}
-                className={`filter${statusFilter === status ? ' filter--active' : ''}`}
-                aria-pressed={statusFilter === status}
-              >
-                {status}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            size="sm"
+            options={STATUSES.map((status) => ({ id: status, label: status }))}
+            value={statusFilter}
+            onChange={setStatusFilter}
+            ariaLabel="Filter by status"
+          />
           <button onClick={fetchDemos} className="btn btn--ghost">
             <RefreshCw aria-hidden="true" /> Refresh
           </button>

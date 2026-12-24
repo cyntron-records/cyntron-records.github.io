@@ -114,7 +114,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
           </div>
 
           {featured && (
-            <div className="feature" onPointerMove={handleTilt} onPointerLeave={resetTilt}>
+            <div className="feature" data-parallax onPointerMove={handleTilt} onPointerLeave={resetTilt}>
               <div className="feature__frame">
                 <img
                   className="feature__img"
@@ -301,7 +301,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
       </section>
 
       <section className="cta">
-        <span className="cta__word" aria-hidden="true">CR</span>
+        <span className="cta__word" data-parallax aria-hidden="true">CR</span>
         <div className="wrap cta__inner" data-reveal>
           <div>
             <p className="eyebrow">A&amp;R submissions</p>
