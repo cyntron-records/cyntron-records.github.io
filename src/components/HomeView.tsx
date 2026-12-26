@@ -324,8 +324,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
       </section>
 
       <section className="cta">
-        <div className="wrap cta__inner" data-reveal>
-          <div className="cta__lead">
+        <div className="cta__inner" data-reveal>
+          <div>
             <p className="eyebrow">A&amp;R submissions</p>
             <h2 className="cta__title">Make something<br /><span>we should hear.</span></h2>
             <p className="cta__note">
@@ -340,21 +340,21 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
                 <span className="cta__num" aria-hidden="true">01</span>
                 <div>
                   <strong>Track title and genre</strong>
-                  <span>Tell us what it is and where it fits.</span>
+                  <span className="cta__step-text">Tell us what it is and where it fits.</span>
                 </div>
               </li>
               <li>
                 <span className="cta__num" aria-hidden="true">02</span>
                 <div>
                   <strong>A private link</strong>
-                  <span>SoundCloud, Google Drive or Dropbox — something we can open.</span>
+                  <span className="cta__step-text">SoundCloud, Google Drive or Dropbox — something we can open.</span>
                 </div>
               </li>
               <li>
                 <span className="cta__num" aria-hidden="true">03</span>
                 <div>
                   <strong>Artist bio and track notes</strong>
-                  <span>Your setup, your influences, and the story behind the track.</span>
+                  <span className="cta__step-text">Your setup, your influences, and the story behind the track.</span>
                 </div>
               </li>
             </ol>
