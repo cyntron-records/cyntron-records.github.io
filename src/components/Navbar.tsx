@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Building2, Disc, LogOut, Megaphone, Menu, Music, Radio, Shield, Upload, User as UserIcon, Users, X } from 'lucide-react';
+import { Building2, Disc, ExternalLink, LogOut, Megaphone, Menu, Music, Radio, Shield, Upload, User as UserIcon, Users, X } from 'lucide-react';
 import { isStaff, roleSummary } from '../roles';
 
 interface NavbarProps {
@@ -10,11 +10,14 @@ interface NavbarProps {
   onLogout: () => void;
 }
 
-const NAV = [
+type NavEntry = { id: string; label: string; icon: typeof Music; href?: string };
+
+const NAV: NavEntry[] = [
   { id: 'releases', label: 'Releases', icon: Music },
   { id: 'artists', label: 'Artists', icon: Users },
   { id: 'soundlab', label: 'Sound Lab', icon: Radio },
   { id: 'submit', label: 'Demo Drop', icon: Upload },
+  { id: 'labels-hub', label: 'Labels hub', icon: ExternalLink, href: 'labels-hub/' },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user, onOpenAuth, onLogout }) => {
@@ -66,7 +69,17 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user,
           </button>
 
           <nav className="nav__links" aria-label="Main">
-            {items.map((item) => (
+            {items.map((item) => item.href ? (
+              <a
+                key={item.id}
+                href={item.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="nav-link"
+              >
+                {item.label}
+              </a>
+            ) : (
               <button
                 key={item.id}
                 onClick={() => go(item.id)}
@@ -125,7 +138,11 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user,
             <button onClick={() => go('home')} className={`nav-link${currentTab === 'home' ? ' nav-link--active' : ''}`}>
               <Disc aria-hidden="true" /> Home
             </button>
-            {items.map(({ id, label, icon: Icon }) => (
+            {items.map(({ id, label, icon: Icon, href }) => href ? (
+              <a key={id} href={href} target="_blank" rel="noopener noreferrer" className="nav-link" onClick={() => setOpen(false)}>
+                <Icon aria-hidden="true" /> {label}
+              </a>
+            ) : (
               <button key={id} onClick={() => go(id)} className={`nav-link${currentTab === id ? ' nav-link--active' : ''}`}>
                 <Icon aria-hidden="true" /> {label}
               </button>
