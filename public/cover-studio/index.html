@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Cyntron Records Cover Studio: fast 3000 × 3000 cover art for Cyntron Records and its labels.">
+  <title>Cover Studio · Cyntron Records</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Barlow+Condensed:wght@600;800&family=Bebas+Neue&family=Bodoni+Moda:ital,opsz,wght@0,6..96,700..900;1,6..96,700..900&family=Bungee&family=Chakra+Petch:wght@500;700&family=DM+Sans:opsz,wght@9..40,400..800&family=Instrument+Serif:ital@0;1&family=Inter:opsz,wght@14..32,100..900&family=Manrope:wght@400..800&family=Montserrat:wght@400..800&family=Outfit:wght@400..800&family=Playfair+Display:ital,wght@0,700..900;1,700..900&family=Space+Grotesk:wght@400..700&family=Space+Mono:wght@400;700&family=Unbounded:wght@500..900&display=block">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a href="#mainContent" class="skip-link">Skip to content</a>
+
+  <header class="site-header" id="siteHeader">
+    <div class="wrap nav">
+      <a class="brand" href="../" aria-label="Cyntron Records home">
+        <img class="brand__mark" src="logo.png" alt="" width="32" height="32">
+        <span class="brand__word">Cyntron<b>.</b></span>
+      </a>
+
+      <nav class="nav__links" aria-label="Cyntron Records">
+        <a class="nav-link" href="../#/releases">Releases</a>
+        <a class="nav-link" href="../#/artists">Artists</a>
+        <a class="nav-link" href="../#/soundlab">Sound Lab</a>
+        <a class="nav-link nav-link--active" href="./" aria-current="page">Cover Studio</a>
+      </nav>
+
+      <div class="nav__actions">
+        <a class="btn btn--ghost btn--sm btn--login" href="../">Back to site</a>
+        <a class="btn btn--accent btn--sm nav__cta" href="#release-title">Make a cover</a>
+        <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="siteMenu">
+          <svg class="icon-menu" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          <svg class="icon-close" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="nav-sheet" id="siteMenu" hidden>
+      <a class="nav-link" href="../">Home</a>
+      <a class="nav-link" href="../#/releases">Releases</a>
+      <a class="nav-link" href="../#/artists">Artists</a>
+      <a class="nav-link" href="../#/soundlab">Sound Lab</a>
+      <a class="nav-link nav-link--active" href="./">Cover Studio</a>
+      <a class="btn btn--solid" href="../">Back to Cyntron Records</a>
+    </div>
+  </header>
+
+  <div class="app">
+    <aside class="rail" aria-label="Record labels">
+      <div class="rail-inner wrap">
+        <div class="rail-heading">
+          <span class="rail-kicker">Labels</span>
+          <span id="railTally">09 · 36</span>
+        </div>
+        <nav id="labelList" class="label-list" aria-label="Choose a label"></nav>
+      </div>
+    </aside>
+
+    <main class="workspace wrap" id="mainContent">
+      <div class="page-head">
+        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Cover Studio</p>
+        <h1 class="h1">Cover art, <em>ready to release.</em></h1>
+        <p class="lede">Nine Cyntron labels, four designs each. Type the release details, choose a look and export a 3000 × 3000 PNG.</p>
+      </div>
+
+      <header class="topbar">
+        <div class="topbar-copy">
+          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span id="labelIndex">01 / 09</span><span class="sep">/</span>Label</p>
+          <h2 id="labelName" class="label-title">Cyntron Records</h2>
+          <p id="labelVibe" class="vibe"></p>
+        </div>
+        <div class="top-stats" aria-label="Label summary">
+          <div class="stat">
+            <span>Designs</span>
+            <strong id="labelCount">4</strong>
+          </div>
+          <div class="stat">
+            <span>Export</span>
+            <strong>3000<sup>2</sup></strong>
+          </div>
+        </div>
+      </header>
+
+      <section class="studio" aria-label="Cover editor">
+        <div class="stage">
+          <div class="stage-head">
+            <div class="stage-title">
+              <span class="step">01</span>
+              <div>
+                <p class="kicker">Live cover</p>
+                <h2 id="currentTemplateName">Main Room</h2>
+              </div>
+            </div>
+            <span class="pill" id="currentLayoutBadge">stack</span>
+          </div>
+
+          <div class="cover-wrap">
+            <div class="cover-shell">
+              <canvas id="mainCanvas" width="1200" height="1200" aria-label="Live cover preview. It updates as you type."></canvas>
+              <span class="live-chip"><i></i> Live</span>
+            </div>
+          </div>
+          <p id="currentBlurb" class="blurb"></p>
+        </div>
+
+        <aside class="inspector" id="release-title" aria-label="Release details">
+          <div class="panel-head">
+            <div class="stage-title">
+              <span class="step">02</span>
+              <h2>Release details</h2>
+            </div>
+            <button type="button" id="demoBtn" class="text-btn">Load sample</button>
+          </div>
+
+          <div class="fields">
+            <label class="field" for="fieldArtist">
+              <span class="field-top">
+                <span>Artist name <em>Required</em></span>
+                <span class="count" id="artistCount">0/48</span>
+              </span>
+              <input id="fieldArtist" type="text" maxlength="48" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. NOVA HALE">
+            </label>
+
+            <label class="field" for="fieldTitle">
+              <span class="field-top">
+                <span>Release title <em>Required</em></span>
+                <span class="count" id="titleCount">0/64</span>
+              </span>
+              <input id="fieldTitle" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="e.g. Midnight Static">
+            </label>
+
+            <label class="field" for="fieldSmall">
+              <span class="field-top">
+                <span>Small text <em class="optional">Optional</em></span>
+                <span class="count" id="smallCount">0/80</span>
+              </span>
+              <input id="fieldSmall" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="e.g. A1 · Extended Groove Mix">
+            </label>
+
+            <label class="field" for="fieldDate">
+              <span class="field-top">
+                <span>Date <em class="optional">Optional</em></span>
+                <span class="count" id="dateCount">0/28</span>
+              </span>
+              <input id="fieldDate" type="text" maxlength="28" autocomplete="off" spellcheck="false" placeholder="e.g. 14 FEB 2026">
+            </label>
+          </div>
+
+          <div class="export-box">
+            <button type="button" id="exportBtn" class="export-btn">
+              <span class="export-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/>
+                </svg>
+              </span>
+              <span class="export-copy">
+                <strong>Export PNG</strong>
+                <small>3000 × 3000 · matches preview</small>
+              </span>
+              <span class="export-arrow" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+              </span>
+            </button>
+            <div class="file-row">
+              <span>File</span>
+              <code id="filename">artist_title_cover.png</code>
+            </div>
+            <p id="exportHint" class="hint">All text resizes to fit. Clear small text or date to leave it off the cover.</p>
+          </div>
+        </aside>
+      </section>
+
+      <section class="designs" aria-labelledby="designsTitle">
+        <div class="section-head">
+          <div class="stage-title">
+            <span class="step">03</span>
+            <div>
+              <p class="kicker">One label, one family</p>
+              <h2 id="designsTitle">Choose a design</h2>
+            </div>
+          </div>
+          <p class="section-note">Four cuts of the same release. Same details, same palette, different shape.</p>
+        </div>
+        <div id="templateGrid" class="template-grid" role="list"></div>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap footer__main">
+      <div class="footer__brand">
+        <div class="footer__wordmark">
+          <img src="logo.png" alt="" width="22" height="22">
+          <span>Cyntron</span>
+        </div>
+        <p>Cover Studio runs in this browser. The cover fonts live on this computer, nothing is uploaded, and your text never leaves this page.</p>
+      </div>
+      <div class="footer__col">
+        <h2>Cyntron Records</h2>
+        <a class="footer-link" href="../">Home</a>
+        <a class="footer-link" href="../#/releases">Releases</a>
+        <a class="footer-link" href="../#/artists">Artists</a>
+        <a class="footer-link" href="../#/soundlab">Sound Lab</a>
+      </div>
+      <div class="footer__col">
+        <h2>Cover Studio</h2>
+        <a class="footer-link" href="#release-title">Release details</a>
+        <a class="footer-link" href="#designsTitle">Designs</a>
+        <a class="footer-link" href="../">Back to site</a>
+      </div>
+    </div>
+    <div class="wrap footer__bottom">
+      <span>© Cyntron Records</span>
+      <span>9 labels · 36 designs · 3000 × 3000 PNG</span>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <noscript>This tool needs JavaScript to draw the covers.</noscript>
+
+  <script src="templates.js"></script>
+  <script src="core.js"></script>
+  <script src="layouts-1.js"></script>
+  <script src="layouts-2.js"></script>
+  <script src="layouts-3.js"></script>
+  <script src="layouts-4.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
