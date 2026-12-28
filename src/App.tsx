@@ -17,8 +17,8 @@ import { ARTISTS, RELEASES } from './data';
 
 // Hash routing keeps every page linkable on GitHub Pages: #/artists, #/artists/d4ntrix, ...
 const parseHash = () => {
-  const [tab = 'home', sub = ''] = window.location.hash.replace(/^#\/?/, '').split('/');
-  return { tab: tab || 'home', sub };
+  const parts = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  return { tab: parts[0] || 'home', sub: parts[1] || '', section: parts[2] || '' };
 };
 
 export default function App() {
@@ -74,7 +74,7 @@ export default function App() {
     setCurrentTab('home');
   };
 
-  const { tab, sub } = route;
+  const { tab, sub, section } = route;
 
   return (
     <div className="site-shell">
@@ -96,7 +96,7 @@ export default function App() {
           {tab === 'artists' && <ArtistsView artists={ARTISTS} selectedId={sub} />}
           {tab === 'soundlab' && <SoundLabView />}
           {tab === 'submit' && <DemoDropView user={user} onOpenAuth={openAuth} />}
-          {tab === 'manage' && isStaff(user) && <LabelPlatformView slug={sub} />}
+          {tab === 'manage' && isStaff(user) && <LabelPlatformView slug={sub} section={section} />}
           {tab === 'manage' && !isStaff(user) && (
             <div className="wrap">
               <p className="notice notice--info" style={{ marginTop: 28 }} role="status">

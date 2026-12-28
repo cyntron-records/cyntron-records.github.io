@@ -8,6 +8,7 @@ import pg from 'pg';
 import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import { GoogleGenAI } from '@google/genai';
+import { DISTRIBUTORS, DistributorError, distributorById, pushDistributorRelease, resolveDistributor } from './distributors';
 
 const { DATABASE_URL, JWT_SECRET, GEMINI_API_KEY } = process.env;
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGIN || 'http://localhost:5173').split(',').map(s => s.trim());
@@ -237,6 +238,21 @@ async function migrate() {
          VALUES ($1,$2,$3,$4,$5,$6)`,
         [parent.id, title, artistName, genre, releaseDate, releaseDate ? 'Released' : 'Planned']);
   }
+
+  // Per-label distributor choice and connection (Labelcaster now, Vast adapter ready for its API).
+  // Existing labels start on Labelcaster, the distributor already wired to the site. Additive only.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS distro_label_settings (
+      label_id uuid PRIMARY KEY REFERENCES labels(id) ON DELETE CASCADE,
+      distributor text NOT NULL DEFAULT 'labelcaster',
+      base_url text NOT NULL DEFAULT '',
+      api_key text NOT NULL DEFAULT '',
+      account_id text NOT NULL DEFAULT '',
+      releases_path text NOT NULL DEFAULT '',
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    INSERT INTO distro_label_settings (label_id) SELECT id FROM labels ON CONFLICT (label_id) DO NOTHING;
+  `);
 }
 
 const STATUSES = ['Pending', 'Reviewed', 'Shortlisted', 'Signed', 'Rejected'];
@@ -1006,7 +1022,7 @@ async function main() {
     res.json({ ok: true });
   }));
 
-  // ---- Distribution (Labelcaster): one connection, a queue per label ----
+  // ---- Distribution: per-label distributor connection, a queue per label ----
   const DISTRO_STATUSES = ['Draft', 'Ready', 'Submitted', 'Live', 'Rejected'];
   // Every field Labelcaster asks for on a release, mapped to its snake_case column.
   const DISTRO_FIELDS: Array<[string, string, number]> = [
@@ -1130,30 +1146,50 @@ async function main() {
     const n = Number(raw);
     return Number.isInteger(n) && n >= 0 && n <= 3600 ? n : NaN;
   };
-  const distroConfig = async () => {
-    const row = (await pool.query('SELECT * FROM distro_connection WHERE id = true')).rows[0];
-    const envUrl = (process.env.LABELCASTER_API_URL || '').trim().replace(/\/+$/, '');
-    const envKey = (process.env.LABELCASTER_API_KEY || '').trim();
-    const baseUrl = (row?.base_url || envUrl || '').replace(/\/+$/, '');
-    const apiKey = row?.api_key || envKey;
-    const releasesPath = row?.releases_path || '/releases';
-    return { baseUrl, apiKey, releasesPath, connected: Boolean(baseUrl && apiKey), source: row?.base_url ? 'desk' : envUrl || envKey ? 'env' : '' };
+  const sharedDistroRow = async () => (await pool.query('SELECT * FROM distro_connection WHERE id = true')).rows[0] || null;
+  const labelsForStaff = async (auth: AuthState) => {
+    const all = (await pool.query('SELECT * FROM labels ORDER BY sort_order, name')).rows;
+    if (isCyntronStaff(auth)) return all;
+    const mine = new Set(auth.grants.filter((g) => STAFF_ROLES.includes(g.role) && g.labelId).map((g) => g.labelId!));
+    return all.filter((l) => mine.has(l.id));
+  };
+  const distroLabelRow = async (labelId: string) =>
+    (await pool.query('SELECT * FROM distro_label_settings WHERE label_id = $1', [labelId])).rows[0]
+    || { label_id: labelId, distributor: 'labelcaster', base_url: '', api_key: '', account_id: '', releases_path: '' };
+  const distroLabelStates = async (auth: AuthState, shared: any) => {
+    const labels = await labelsForStaff(auth);
+    const rows = (await pool.query('SELECT * FROM distro_label_settings')).rows;
+    const byLabel = new Map<string, any>(rows.map((r: any) => [r.label_id, r]));
+    return labels.map((label: any) => {
+      const conn = resolveDistributor(byLabel.get(label.id), shared, process.env);
+      return {
+        labelId: label.id, labelSlug: label.slug,
+        distributor: conn.distributor, distributorName: conn.name, implemented: conn.implemented,
+        connected: conn.connected, state: conn.state, note: conn.note, source: conn.source,
+        baseUrl: conn.baseUrl, keyHint: conn.apiKey ? '•••• ' + conn.apiKey.slice(-4) : '',
+        accountId: canAdmin(auth, label.id) ? conn.accountId : '',
+        releasesPath: conn.releasesPath, canConfigure: canAdmin(auth, label.id),
+      };
+    });
   };
   const distroState = async (auth: AuthState) => {
-    const cfg = await distroConfig();
+    const sharedRow = await sharedDistroRow();
+    const sharedConn = resolveDistributor({ distributor: 'labelcaster' }, sharedRow, process.env);
     const all = isCyntronStaff(auth);
     const ids = [...new Set(auth.grants.filter((g) => STAFF_ROLES.includes(g.role) && g.labelId).map((g) => g.labelId!))];
     const q = all
       ? await pool.query("SELECT * FROM distro_releases ORDER BY (release_date = ''), release_date DESC, created_at DESC")
-      : await pool.query("SELECT * FROM distro_releases WHERE label_id = ANY($1::uuid[]) ORDER BY (release_date = ''), release_date DESC, created_at DESC", [ids]);
+      : ids.length
+        ? await pool.query("SELECT * FROM distro_releases WHERE label_id = ANY($1::uuid[]) ORDER BY (release_date = ''), release_date DESC, created_at DESC", [ids])
+        : { rows: [] as any[] };
     return {
-      provider: 'labelcaster',
-      connected: cfg.connected,
-      source: cfg.source,
-      baseUrl: cfg.baseUrl,
-      keyHint: cfg.apiKey ? '•••• ' + cfg.apiKey.slice(-4) : '',
-      releasesPath: cfg.releasesPath,
-      canConfigure: isCyntronAdmin(auth),
+      providers: DISTRIBUTORS.map((d) => ({ id: d.id, name: d.name, implemented: d.implemented, fields: d.fields, note: d.note })),
+      labels: await distroLabelStates(auth, sharedRow),
+      shared: {
+        connected: sharedConn.connected, source: sharedConn.source, baseUrl: sharedConn.baseUrl,
+        keyHint: sharedConn.apiKey ? '•••• ' + sharedConn.apiKey.slice(-4) : '', releasesPath: sharedConn.releasesPath,
+        canConfigure: isCyntronAdmin(auth),
+      },
       releases: q.rows.map(distroOut),
     };
   };
@@ -1185,6 +1221,43 @@ async function main() {
     const auth = req.auth!;
     if (!isCyntronAdmin(auth)) return res.status(403).json({ error: 'Cyntron admins only.' });
     await pool.query('DELETE FROM distro_connection');
+    res.json(await distroState(auth));
+  }));
+
+  // Per-label distributor and connection settings: each label picks Labelcaster, Vast, ...
+  app.put('/api/distro/labels/:labelId/config', requireAuth, wrap(async (req, res) => {
+    const auth = req.auth!;
+    const labelId = req.params.labelId;
+    if (!isUuid(labelId) || !(await labelExists(labelId))) return res.status(404).json({ error: 'Label not found.' });
+    if (!canAdmin(auth, labelId)) return res.status(403).json({ error: 'Admins of that label only.' });
+    const b = req.body || {};
+    const requested = b.distributor === undefined ? null : distributorById(b.distributor);
+    if (b.distributor !== undefined && !requested) return res.status(400).json({ error: 'Pick a listed distributor.' });
+    const cur = await distroLabelRow(labelId);
+    const target = requested || distributorById(cur.distributor) || DISTRIBUTORS[0];
+    const switched = target.id !== cur.distributor;
+    // A new distributor starts clean: never reuse another distributor's URL, key or account id.
+    const base = switched ? { base_url: '', api_key: '', account_id: '', releases_path: '' } : cur;
+    const baseUrl = b.baseUrl === undefined ? base.base_url : str(b.baseUrl, 300).replace(/\/+$/, '');
+    const accountId = b.accountId === undefined ? base.account_id : str(b.accountId, 200);
+    const releasesPath = b.releasesPath === undefined ? (base.releases_path || '') : str(b.releasesPath, 120);
+    if (baseUrl && !isUrl(baseUrl)) return res.status(400).json({ error: 'Enter a full http(s) URL for the ' + target.name + ' API.' });
+    let apiKey = base.api_key;
+    if (b.apiKey !== undefined) {
+      const nextKey = str(b.apiKey, 400);
+      if (nextKey) apiKey = nextKey;
+    }
+    // A Labelcaster label with no URL of its own uses the shared connection, so drop its own key too.
+    if (target.id === 'labelcaster' && !baseUrl) apiKey = '';
+    const savedAccount = target.id === 'vast' ? accountId : '';
+    const savedPath = target.id === 'labelcaster' ? releasesPath : '';
+    await pool.query(
+      `INSERT INTO distro_label_settings (label_id, distributor, base_url, api_key, account_id, releases_path, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6, now())
+       ON CONFLICT (label_id) DO UPDATE SET
+         distributor = EXCLUDED.distributor, base_url = EXCLUDED.base_url, api_key = EXCLUDED.api_key,
+         account_id = EXCLUDED.account_id, releases_path = EXCLUDED.releases_path, updated_at = now()`,
+      [labelId, target.id, baseUrl, apiKey, savedAccount, savedPath]);
     res.json(await distroState(auth));
   }));
 
@@ -1337,59 +1410,45 @@ async function main() {
     res.json({ ok: true });
   }));
 
-  // Hand a release to Labelcaster. Change the path in Connection settings when Labelcaster shares its API docs.
+  // Hand a release to the label's distributor (Labelcaster is wired; Vast waits for its API).
   app.post('/api/distro/releases/:id/push', requireAuth, wrap(async (req, res) => {
     const auth = req.auth!;
     const cur = (await pool.query('SELECT * FROM distro_releases WHERE id = $1', [req.params.id])).rows[0];
     if (!cur) return res.status(404).json({ error: 'Distro release not found.' });
     if (!canEdit(auth, cur.label_id)) return res.status(403).json({ error: 'You can only send releases of a label you run.' });
-    const cfg = await distroConfig();
-    if (!cfg.connected) return res.status(400).json({ error: 'Connect Labelcaster first in the connection box below.' });
+    const conn = resolveDistributor(await distroLabelRow(cur.label_id), await sharedDistroRow(), process.env);
     const label = (await pool.query('SELECT * FROM labels WHERE id = $1', [cur.label_id])).rows[0];
-    const url = cfg.baseUrl + (cfg.releasesPath.startsWith('/') ? cfg.releasesPath : '/' + cfg.releasesPath);
     const base = publicBase(req);
     const trackRows = Array.isArray(cur.tracks) ? cur.tracks : [];
-    let response: globalThis.Response;
+    const payload = {
+      title: cur.title, titleVersion: cur.title_version || '', releaseType: cur.release_type || 'Single',
+      artist: cur.artist_name, featuredArtists: cur.featured_artists || '',
+      label: cur.collab && cur.collab_label ? cur.collab_label : label?.name || '', labelSlug: label?.slug || '',
+      collab: Boolean(cur.collab), collabLabel: cur.collab_label || '',
+      releaseDate: cur.release_date || null, originalReleaseDate: cur.original_release_date || null,
+      preOrderDate: cur.pre_order_date || null, isrc: cur.isrc || null, upc: cur.upc || null,
+      catalogNumber: cur.catalog_number || '', genre: cur.genre || '', genreSecondary: cur.genre_secondary || '',
+      explicit: Boolean(cur.explicit), metadataLanguage: cur.metadata_language || '',
+      audioLanguage: cur.audio_language || '', tags: cur.tags || '',
+      writer: cur.writer || '', producer: cur.producer || '', performer: cur.performer || '',
+      contributors: cur.contributors || '', cLine: cur.c_line || '', pLine: cur.p_line || '',
+      territories: cur.territories || 'Worldwide', targets: cur.targets || 'All available DSPs',
+      artworkUrl: absolute(base, cur.artwork_url || ''), audioUrl: absolute(base, cur.audio_url || ''), previewStart: cur.preview_start ?? null,
+      artworkName: cur.artwork_name || '', audioName: cur.audio_name || '', assetsName: cur.assets_name || '',
+      assetsUrl: absolute(base, cur.assets_url || ''), splits: cur.splits || '', notes: cur.notes || '',
+      trackCount: trackRows.length,
+      tracks: trackRows.map((t: any) => ({ ...t, audioUrl: absolute(base, t?.audioUrl || '') })),
+    };
     try {
-      response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
-        body: JSON.stringify({
-          title: cur.title, titleVersion: cur.title_version || '', releaseType: cur.release_type || 'Single',
-          artist: cur.artist_name, featuredArtists: cur.featured_artists || '',
-          label: cur.collab && cur.collab_label ? cur.collab_label : label?.name || '', labelSlug: label?.slug || '',
-          collab: Boolean(cur.collab), collabLabel: cur.collab_label || '',
-          releaseDate: cur.release_date || null, originalReleaseDate: cur.original_release_date || null,
-          preOrderDate: cur.pre_order_date || null, isrc: cur.isrc || null, upc: cur.upc || null,
-          catalogNumber: cur.catalog_number || '', genre: cur.genre || '', genreSecondary: cur.genre_secondary || '',
-          explicit: Boolean(cur.explicit), metadataLanguage: cur.metadata_language || '',
-          audioLanguage: cur.audio_language || '', tags: cur.tags || '',
-          writer: cur.writer || '', producer: cur.producer || '', performer: cur.performer || '',
-          contributors: cur.contributors || '', cLine: cur.c_line || '', pLine: cur.p_line || '',
-          territories: cur.territories || 'Worldwide', targets: cur.targets || 'All available DSPs',
-          artworkUrl: absolute(base, cur.artwork_url || ''), audioUrl: absolute(base, cur.audio_url || ''), previewStart: cur.preview_start ?? null,
-          artworkName: cur.artwork_name || '', audioName: cur.audio_name || '', assetsName: cur.assets_name || '',
-          assetsUrl: absolute(base, cur.assets_url || ''), splits: cur.splits || '', notes: cur.notes || '',
-          trackCount: trackRows.length,
-          tracks: trackRows.map((t: any) => ({ ...t, audioUrl: absolute(base, t?.audioUrl || '') })),
-        }),
-        signal: AbortSignal.timeout(15000),
-      });
+      const sent = await pushDistributorRelease(conn, payload);
+      const { rows } = await pool.query(
+        `UPDATE distro_releases SET status = 'Submitted', external_id = $2, external_url = $3, updated_at = now()
+         WHERE id = $1 RETURNING *`, [cur.id, sent.externalId, sent.externalUrl]);
+      res.json(distroOut(rows[0]));
     } catch (e: any) {
-      return res.status(502).json({ error: 'Could not reach Labelcaster at ' + cfg.baseUrl + ': ' + (e?.message || 'network error') });
+      const status = e instanceof DistributorError ? e.status : 502;
+      res.status(status).json({ error: e?.message || 'Could not send the release.' });
     }
-    const body: any = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      return res.status(502).json({
-        error: 'Labelcaster refused the release (' + response.status + '): ' + (body?.error || body?.message || body?.detail || 'no details'),
-      });
-    }
-    const externalId = String(body.id || body.releaseId || body.release_id || '');
-    const externalUrl = String(body.url || body.distributionUrl || body.distribution_url || '');
-    const { rows } = await pool.query(
-      `UPDATE distro_releases SET status = 'Submitted', external_id = $2, external_url = $3, updated_at = now()
-       WHERE id = $1 RETURNING *`, [cur.id, externalId, externalUrl]);
-    res.json(distroOut(rows[0]));
   }));
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ArrowUpRight, Building2, Inbox, Music, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowUpRight, Building2, Inbox, Music, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
 import { api } from '../api';
 import { CountUp } from './CountUp';
-import { DistroPanel, type DistroState } from './DistroPanel';
+import { DistroLabelPage, DistroOverview } from './DistroLabelPage';
+import type { DistroState } from './DistroPanel';
 import { Segmented } from './Segmented';
 import { TeamPanel, type TeamMember } from './TeamPanel';
 import type { RoleOption } from '../roles';
@@ -73,7 +74,7 @@ const KIND_LABEL: Record<string, string> = { parent: 'Parent label', label: 'Lab
 const emptyRelease = { labelId: '', title: '', artistId: '', artistName: '', genre: '', releaseDate: '', status: 'Planned' };
 const emptyArtist = { labelId: '', name: '', genre: '', country: '', email: '', status: 'active' };
 
-export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
+export const LabelPlatformView: React.FC<{ slug: string; section?: string }> = ({ slug, section = '' }) => {
   const [platform, setPlatform] = useState<Platform | null>(null);
   const [demos, setDemos] = useState<Demo[]>([]);
   const [tracker, setTracker] = useState<Tracker>({ configured: false, releases: [], sheetUrl: '' });
@@ -155,17 +156,36 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
   const roleOptions = platform?.roles || [];
   const me = platform?.me;
 
-  const active = labels.find((label) => label.slug === slug) || labels[0];
+  const distroMode = (section || '').toLowerCase() === 'distribution';
+  const requestedLabel = labels.find((label) => label.slug === slug);
+  const overviewRoute = distroMode && slug === 'all' && Boolean(me?.cyntronStaff);
+  const unknownDistroLabel = distroMode && !overviewRoute && Boolean(slug) && !requestedLabel;
+  const active = overviewRoute ? labels[0] : requestedLabel || labels[0];
   // The Cyntron Records page is the group view: Cyntron staff see every label there.
   const groupMode = Boolean(active && active.slug === 'cyntron' && me?.cyntronStaff);
-  const scopeId = groupMode || !active ? ALL : active.id;
+  // A per-label distribution page (even Cyntron Records) always shows that one label.
+  const singleDistro = distroMode && Boolean(requestedLabel);
+  const scopeId = singleDistro ? requestedLabel!.id : overviewRoute ? ALL : groupMode || !active ? ALL : active.id;
 
   // A link to a label you cannot open (or a bare #/manage) lands on your first label.
+  // Unknown distribution links get a clear notice instead of switching to another label.
   useEffect(() => {
-    if (!platform) return;
+    if (!platform || distroMode) return;
     const found = platform.labels.some((label) => label.slug === slug);
     if (!found && platform.labels[0]) window.location.hash = '#/manage/' + platform.labels[0].slug;
-  }, [platform, slug]);
+  }, [platform, slug, distroMode]);
+
+  // Leaving a distribution page returns the desk to its default tab.
+  useEffect(() => {
+    if (!distroMode) setTab('releases');
+  }, [distroMode]);
+
+  // A new label or view starts with a clean notice and form state.
+  useEffect(() => {
+    setNotice('');
+    setError('');
+    setForm('');
+  }, [slug, distroMode]);
 
   const scoped = useMemo(() => {
     const match = (labelId: string | null) => scopeId === ALL || labelId === scopeId;
@@ -201,9 +221,11 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
   const showTeam = groupMode ? Boolean(me?.cyntronAdmin) : Boolean(active?.canAdmin);
 
   const visibleTabs = TABS.filter((item) => item.id !== 'team' || showTeam);
-  const activeTab = visibleTabs.some((item) => item.id === tab) ? tab : 'releases';
+  const activeTab: TabId = distroMode ? 'distro' : visibleTabs.some((item) => item.id === tab) ? tab : 'releases';
 
   const distroRows = (distro?.releases || []).filter((row) => scopeId === ALL || row.labelId === scopeId);
+  const distroLabels = distro?.labels || [];
+  const labelDistroState = (labelId: string) => distroLabels.find((item) => item.labelId === labelId);
 
   // Live strip under the header: one ticker item per label.
   const tickerItems = useMemo(
@@ -315,6 +337,126 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
     window.location.hash = '#/manage/' + nextSlug;
   };
 
+  // On a single-label desk page, the Distribution tab opens that label's own distribution page.
+  const changeTab = (next: TabId) => {
+    if (next === 'distro' && !groupMode && active) {
+      setForm('');
+      setNotice('');
+      setError('');
+      window.location.hash = `#/manage/${active.slug}/distribution`;
+      return;
+    }
+    setTab(next);
+  };
+
+  // Per-label distribution pages use a clean layout without the desk header, ticker and calendar counters.
+  if (distroMode) {
+    return (
+      <div className="wrap wrap--desk">
+        <div className="dlp-page">
+          <div className="dlp-top">
+            <div className="dlp-top__links">
+              <a className="back" href={`#/manage/${active?.slug || ''}`}>
+                <ArrowLeft aria-hidden="true" /> Label ops
+              </a>
+              {!overviewRoute && me?.cyntronStaff ? <a className="back" href="#/manage/all/distribution">All labels</a> : null}
+            </div>
+            <div className="dlp-top__tools">
+              {labels.length > 0 && (
+                <select
+                  className="input dlp-switch"
+                  aria-label="Open another label distribution page"
+                  value={overviewRoute ? 'all' : unknownDistroLabel ? '' : active?.slug || ''}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    if (!next) return;
+                    window.location.hash = next === 'all' ? '#/manage/all/distribution' : `#/manage/${next}/distribution`;
+                  }}
+                >
+                  {unknownDistroLabel && <option value="">Unknown label</option>}
+                  {me?.cyntronStaff && <option value="all">All labels</option>}
+                  {labels.map((label) => (
+                    <option key={label.id} value={label.slug}>{label.name}</option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => void Promise.all([load(), loadDistro()])}
+                className="icon-btn ops-refresh"
+                aria-label="Refresh distribution"
+                title="Refresh"
+              >
+                <RefreshCw aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <p className="notice notice--err" role="alert">
+              <AlertCircle aria-hidden="true" /> <span>{error}</span>
+            </p>
+          )}
+          {notice && !error && (
+            <p className="notice notice--ok" role="status"><span>{notice}</span></p>
+          )}
+
+          {loading && !platform ? (
+            <p className="ops-empty">Loading distribution…</p>
+          ) : unknownDistroLabel && distro ? (
+            <section className="dlp-panel dlp-unknown">
+              <p className="dlp-eyebrow">Distribution</p>
+              <h1 className="dlp-title">Label not found<span className="h1__dot">.</span></h1>
+              <p className="dlp-lede">
+                No label uses the link “{slug}”. It may have been renamed or removed, or it is not open to your account.
+              </p>
+              <div className="dlp-unknown__links">
+                {me?.cyntronStaff && <a className="btn btn--solid" href="#/manage/all/distribution">All labels</a>}
+                {active && <a className="btn btn--ghost" href={`#/manage/${active.slug}`}>Label ops</a>}
+              </div>
+            </section>
+          ) : !distro ? (
+            distroError ? (
+              <p className="notice notice--err" role="alert">
+                <AlertCircle aria-hidden="true" /> <span>{distroError}</span>
+              </p>
+            ) : !loading && error ? null : (
+              <p className="ops-empty">Loading distribution…</p>
+            )
+          ) : overviewRoute ? (
+            <DistroOverview
+              labels={labels}
+              states={distroLabels}
+              releases={distro.releases || []}
+              shared={distro.shared || null}
+              busy={busy}
+              run={run}
+            />
+          ) : active ? (
+            <DistroLabelPage
+              label={active}
+              state={labelDistroState(active.id)}
+              providers={distro.providers || []}
+              releases={(distro.releases || []).filter((row) => row.labelId === active.id)}
+              busy={busy}
+              run={run}
+            />
+          ) : (
+            <p className="notice notice--err" role="alert">
+              <AlertCircle aria-hidden="true" /> <span>{error || 'No labels are open to your account yet. Ask a Cyntron admin for a role.'}</span>
+            </p>
+          )}
+
+          {distroError && distro && (
+            <p className="notice notice--err" role="alert">
+              <AlertCircle aria-hidden="true" /> <span>{distroError}</span>
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   // One row style for sheet releases, used by the Tracker view and by the read-only part of the Desk view.
   const renderSheetRow = (row: TrackerRelease) => {
     const rowLabelId = labelIdByName.get(normName(row.label)) || null;
@@ -411,7 +553,7 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                 <Segmented
                   options={visibleTabs.map((item) => ({ id: item.id, label: item.label }))}
                   value={activeTab}
-                  onChange={(id) => setTab(id as TabId)}
+                  onChange={(id) => changeTab(id as TabId)}
                   ariaLabel="Label page area"
                 />
                 <button type="button" onClick={() => void Promise.all([load(), loadDistro()])} className="icon-btn ops-refresh" aria-label="Refresh desk" title="Refresh">
@@ -915,13 +1057,14 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
             )}
 
             {activeTab === 'distro' && (
-              <DistroPanel
-                distro={distro}
-                error={distroError}
+              <DistroOverview
                 labels={labels}
-                scopeId={scopeId}
+                states={distroLabels}
+                releases={distro?.releases || []}
+                shared={distro?.shared || null}
                 busy={busy}
                 run={run}
+                showHero={false}
               />
             )}
 
