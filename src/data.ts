@@ -83,6 +83,7 @@ export const ARTISTS: Artist[] = [
     genre: 'DJ / producer',
     origin: 'South Korea',
     bio: 'Building his own sound and sharing it with listeners around the world.',
+    spotifyArtistId: '3s8SoKODkklBjJwV2zHPkb',
     links: [{ label: 'Spotify', url: 'https://open.spotify.com/artist/3s8SoKODkklBjJwV2zHPkb' }],
   },
   {
@@ -91,6 +92,7 @@ export const ARTISTS: Artist[] = [
     genre: 'DJ / producer',
     origin: 'United States',
     bio: 'Building his own sound and sharing it with listeners around the world.',
+    spotifyArtistId: '6EQHHmn464Uo2Av9vXaAlM',
     links: [{ label: 'Spotify', url: 'https://open.spotify.com/artist/6EQHHmn464Uo2Av9vXaAlM' }],
   },
 ];
