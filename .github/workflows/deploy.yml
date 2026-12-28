@@ -27,8 +27,8 @@ jobs:
         run: cp topo-video-generator.html dist/
       - name: Include standalone cover art studio page
         run: cp cover-art-studio.html dist/
-      - name: Include standalone promo loop page
-        run: cp promo-loop.html dist/
+      - name: Include standalone promo loop page and scripts
+        run: cp promo-loop.html promo-loop.0*.js dist/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
