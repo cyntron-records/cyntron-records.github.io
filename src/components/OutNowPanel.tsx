@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, Check, Copy, ExternalLink, RefreshCw } from 'lucide-react';
+import { api } from '../api';
 import { LABEL, RELEASES } from '../data';
 
 const STATE_URL = 'https://raw.githubusercontent.com/cyntron-records/cyntron-records.github.io/main/out-now-state.json';
@@ -16,7 +17,7 @@ const buildCaption = (release: any, label: string) => {
   const labelTag = `#${label.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
   const tags = [...new Set([...BASE_HASHTAGS, labelTag])].filter((tag) => tag.length > 1).slice(0, 8);
   const artistLine = release.artist ? `🔥 ${release.artist} on ${label}` : `🔥 New from ${label}`;
-  return [`🎧 OUT NOW: ${release.title}`, artistLine, '▶️ Stream it now — link in bio!', '', tags.join(' ')].join('\n');
+  return [`🎧 OUT NOW: ${release.title}`, artistLine, '▶️ Stream it now — link in bio!', '', tags.join('\n')].join('\n');
 };
 
 const formatTime = (value?: string) => {
@@ -29,6 +30,40 @@ const formatTime = (value?: string) => {
 type PostedEntry = { title?: string; date?: string; postedAt?: string };
 type PostedMap = Record<string, PostedEntry>;
 
+// Reads the same Google Sheets release tracker as out-now.mjs, through the staff tracker API.
+// Falls back to the site data file if the API cannot read the sheet.
+const loadSheetReleases = async (): Promise<{ rows: any[]; source: string; note: string }> => {
+  try {
+    const data = await api<{ configured?: boolean; releases?: any[] }>('/api/platform/tracker');
+    if (data?.configured && Array.isArray(data.releases)) {
+      const rows = data.releases.map((row: any) => {
+        const rawDate = String(row.releaseDate || '');
+        return {
+          id: row.id || `sheet-${row.ticketId || row.releaseNo || row.title}`,
+          title: row.title,
+          artist: String(row.artistName || '').replace(/\s+\/\s+/g, ' & '),
+          label: row.label || LABEL.name,
+          status: row.status || '',
+          releaseDate: row.sortDate || (/^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : ''),
+          genre: row.genre || '',
+        };
+      });
+      return { rows, source: 'release tracker sheet', note: '' };
+    }
+    return {
+      rows: RELEASES as any[],
+      source: 'site data file',
+      note: data?.configured === false ? 'The release tracker is not configured on the API server.' : 'The release tracker sheet has no rows yet.',
+    };
+  } catch {
+    return {
+      rows: RELEASES as any[],
+      source: 'site data file',
+      note: 'Could not load the release tracker sheet.',
+    };
+  }
+};
+
 export const OutNowPanel: React.FC = () => {
   const [posted, setPosted] = useState<PostedMap>({});
   const [loaded, setLoaded] = useState(false);
@@ -36,6 +71,10 @@ export const OutNowPanel: React.FC = () => {
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState('');
   const [day, setDay] = useState(todayInZone());
+  const [rows, setRows] = useState<any[]>([]);
+  const [source, setSource] = useState('release tracker sheet');
+  const [sourceNote, setSourceNote] = useState('');
+  const [rowsLoaded, setRowsLoaded] = useState(false);
 
   const loadState = async () => {
     setLoading(true);
@@ -59,20 +98,38 @@ export const OutNowPanel: React.FC = () => {
     }
   };
 
+  const refresh = async () => {
+    setLoading(true);
+    try {
+      const result = await loadSheetReleases();
+      setRows(result.rows);
+      setSource(result.source);
+      setSourceNote(result.note);
+      setRowsLoaded(true);
+    } finally {
+      setLoading(false);
+    }
+    await loadState();
+  };
+
   useEffect(() => {
-    loadState();
+    refresh();
   }, []);
 
   // Newest dated releases first; releases without a date go last.
   const allReleases = useMemo(
     () =>
-      [...RELEASES].sort((a: any, b: any) =>
+      [...rows].sort((a: any, b: any) =>
         String(b.releaseDate || '').localeCompare(String(a.releaseDate || '')),
       ),
-    [],
+    [rows],
   );
 
-  const dayCount = allReleases.filter((release: any) => (release.releaseDate || '').slice(0, 10) === day).length;
+  const dayCount = allReleases.filter(
+    (release: any) =>
+      (release.releaseDate || '').slice(0, 10) === day &&
+      !IGNORED_STATUSES.has(String(release.status || '').toLowerCase()),
+  ).length;
 
   const copyCaption = async (id: string, text: string) => {
     try {
@@ -111,7 +168,7 @@ export const OutNowPanel: React.FC = () => {
           onChange={(e) => setDay(e.target.value || todayInZone())}
           style={{ width: 'auto' }}
         />
-        <button onClick={loadState} className="btn btn--ghost btn--sm" disabled={loading}>
+        <button onClick={refresh} className="btn btn--ghost btn--sm" disabled={loading}>
           <RefreshCw aria-hidden="true" /> {loading ? 'Refreshing…' : 'Refresh'}
         </button>
         <a className="btn btn--ghost btn--sm" href={RUNS_URL} target="_blank" rel="noopener noreferrer">
@@ -125,6 +182,12 @@ export const OutNowPanel: React.FC = () => {
         </p>
       )}
 
+      {sourceNote && rowsLoaded && (
+        <p className="notice" role="status" style={{ marginTop: 14 }}>
+          <span>{sourceNote} Showing the {source} instead.</span>
+        </p>
+      )}
+
       {loaded && Object.keys(posted).length === 0 && !error && (
         <p className="notice" role="status" style={{ marginTop: 14 }}>
           <span>
@@ -135,7 +198,7 @@ export const OutNowPanel: React.FC = () => {
       )}
 
       <p className="hint" style={{ marginTop: 14 }}>
-        Showing all {allReleases.length} release(s). {dayCount} dated {day}.
+        Showing all {allReleases.length} release(s) from the {source}. {dayCount} dated {day}.
       </p>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 10 }}>
@@ -144,7 +207,8 @@ export const OutNowPanel: React.FC = () => {
           const ignored = IGNORED_STATUSES.has(String(release.status || '').toLowerCase());
           const highlighted = releaseDate === day && !ignored;
           const entry = posted[release.id];
-          const caption = buildCaption(release, LABEL.name);
+          const label = release.label || LABEL.name;
+          const caption = buildCaption(release, label);
           const spotifyUrl = release.spotifyAlbumId ? `https://open.spotify.com/album/${release.spotifyAlbumId}` : '';
           return (
             <div
@@ -155,7 +219,7 @@ export const OutNowPanel: React.FC = () => {
               <div className="demo-card__head">
                 <div style={{ minWidth: 0 }}>
                   <h3 className="demo-card__title">{release.title}</h3>
-                  <span className="demo-card__genre">{release.genre}</span>
+                  <span className="demo-card__genre">{release.genre || 'No genre'}</span>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   {highlighted && (
@@ -177,7 +241,7 @@ export const OutNowPanel: React.FC = () => {
 
               <p style={{ marginTop: 8, fontSize: 13, color: 'var(--muted)' }}>
                 Artist <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{release.artist || '—'}</span>
-                {' · '}Label <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{LABEL.name}</span>
+                {' · '}Label <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{label}</span>
                 {spotifyUrl && (
                   <>
                     {' · '}
@@ -222,7 +286,7 @@ export const OutNowPanel: React.FC = () => {
             </div>
           );
         })}
-        {allReleases.length === 0 && <p className="demo-empty">No releases in the data file yet.</p>}
+        {rowsLoaded && allReleases.length === 0 && <p className="demo-empty">No releases in the source yet.</p>}
       </div>
 
       {dayCount === 0 && allReleases.length > 0 && (
