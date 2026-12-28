@@ -1,0 +1,75 @@
+name: Out Now poster
+
+# Posts today's releases to Discord and writes Instagram / TikTok captions.
+# Copy this file into the site repo at .github/workflows/out-now.yml, together
+# with out-now.mjs at the repo root.
+# Add the webhook as a repository secret named DISCORD_WEBHOOK_URL.
+
+on:
+  schedule:
+    # 15:00 UTC = 08:00 in Denver (MST). In summer (MDT) this runs at 09:00.
+    - cron: '0 15 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (print only, do not post)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: out-now
+  cancel-in-progress: false
+
+jobs:
+  out-now:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Post today's releases
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TIME_ZONE: America/Denver
+          LABEL_NAME: Cyntron Records
+          DRY_RUN: ${{ inputs.dry_run }}
+          # Optional: point at another releases source.
+          # RELEASES_API_URL: https://example.com/api/releases
+          # RELEASES_DATA_FILE: src/data.ts
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            node out-now.mjs --dry-run
+          else
+            node out-now.mjs --write-captions
+          fi
+
+      # Runs even if a post failed part-way, so releases that were already posted
+      # stay recorded and are not posted twice on the next run.
+      - name: Save state and captions
+        if: ${{ always() && inputs.dry_run != true }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -f out-now-state.json ] && git add out-now-state.json
+          [ -d captions ] && git add captions
+          if git diff --cached --quiet; then
+            echo "No state change to save."
+            exit 0
+          fi
+          git commit -m "chore: record out-now posts [skip ci]"
+          # Main may move while this job runs. Rebase and retry the push.
+          for attempt in 1 2 3; do
+            if git pull --rebase --autostash origin main && git push origin HEAD:main; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Could not push the state file. The next run may post again." >&2
+          exit 1
