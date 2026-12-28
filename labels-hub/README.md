@@ -7,9 +7,10 @@
 A static one-page hub for the labels managed by Cyntron Records. No build step.
 It is a separate folder, so it does not touch the main Cyntron Records site.
 
-A copy of this folder is served by the main site at `public/labels-hub/`.
-The main site nav opens it in a new tab under Labels > Labels hub.
-When you edit `labels.js` here, copy the changed files to `public/labels-hub/` too.
+The live labels hub is now the in-site page at `https://cyntron-records.github.io/#/labels`,
+styled with the site nav and footer. The old `/labels-hub/` URL redirects there.
+Edit label cards in `src/labelsHub.ts` and `src/components/LabelsHubView.tsx`. This folder is
+kept for reference only; it does not need to be copied to `public/`.
 
 ## Files
 

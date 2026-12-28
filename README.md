@@ -8,6 +8,12 @@ Everything public lives in `src/data.ts`: label copy, stats, artists and release
 
 Artist photos go in `public/artists/` and are referenced from `data.ts`. The original standalone artist pages are kept in `public/legacy/` for reference. The old URLs (`/d4ntrix/`, `/softmap/`, ...) redirect to the new artist pages.
 
+## Navigation and labels hub
+
+The top nav (desktop dropdowns and the phone menu) is driven by one list in `src/nav.ts`. `NAV_GROUPS` holds the groups Releases, Labels, Label ops and Tools. The Labels group lists the Labels hub and one distribution page for each label, built from the same label list as the hub. The Tools group lists the real tool pages: Sound Lab, CyntrolVS, Topo Video Generator, Cover Studio and Promo Loop, plus staff tools under **Label desk**. `EXTERNAL_TOOLS` is an empty list for tools that live in other projects (smart links generator, cover templates, and so on). To add one when its URL is live, add one line to `EXTERNAL_TOOLS` with `label`, `hint`, `icon`, `href` and `external: true`; it appears under **Tools > More tools** in both menus. Entries with `staff: true` are hidden from visitors. Link a static page in the site with `href` (for example `cyntrolvs/`, `topo-video-generator.html`, `cover-studio/`, `promo-loop.html`) instead of `tab`.
+
+The **Labels hub** is part of the site at `#/labels`, with the site nav and footer. `/labels/` and the older `/labels-hub/` path open it through small redirect pages in `public/labels/` and `public/labels-hub/`. Label cards and links live in `src/labelsHub.ts`. Each card's **Distribution** link goes to that label's distribution page (`#/manage/<slug>/distribution`). The old `labels-hub/` folder at the repo root is kept for reference only; it is not the live page.
+
 ## Architecture
 
 - **Frontend:** this Vite app on GitHub Pages.

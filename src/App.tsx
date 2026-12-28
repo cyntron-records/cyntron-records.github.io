@@ -6,6 +6,7 @@ import { HomeView } from './components/HomeView';
 import { ReleasesView } from './components/ReleasesView';
 import { ArtistsView } from './components/ArtistsView';
 import { SoundLabView } from './components/SoundLabView';
+import { LabelsHubView } from './components/LabelsHubView';
 import { DemoDropView } from './components/DemoDropView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { LabelPlatformView } from './components/LabelPlatformView';
@@ -83,6 +84,8 @@ export default function App() {
 
       <Navbar
         currentTab={tab}
+        currentSection={section}
+        currentSub={sub}
         setCurrentTab={setCurrentTab}
         user={user}
         onOpenAuth={openAuth}
@@ -95,6 +98,7 @@ export default function App() {
           {tab === 'releases' && <ReleasesView releases={RELEASES} />}
           {tab === 'artists' && <ArtistsView artists={ARTISTS} selectedId={sub} />}
           {tab === 'soundlab' && <SoundLabView />}
+          {tab === 'labels' && <LabelsHubView />}
           {tab === 'submit' && <DemoDropView user={user} onOpenAuth={openAuth} />}
           {tab === 'manage' && isStaff(user) && <LabelPlatformView slug={sub} section={section} />}
           {tab === 'manage' && !isStaff(user) && (
