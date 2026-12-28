@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Promo Loop — Cyntron Records</title>
+<meta name="description" content="Turn one finished track into a vertical 1080x1920 clip and a square 1080x1080 clip. Finds the hardest section, adds cover art, title, artist and a waveform. Runs in your browser.">
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js"></script>
+<style>
+:root{--bg:#0b0b0e;--panel:#131318;--panel2:#191920;--line:#27272f;--ink:#f6f3ee;--mut:#9c99a6;--accent:#ff5a2a;--accent2:#ffc68e;--inkdark:#120a16;--err:#ff7a7a;--ok:#6ee7a0;--r:12px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+button,input,select{font:inherit;color:inherit}
+.top{display:flex;align-items:center;gap:12px;padding:0 20px;height:56px;border-bottom:1px solid var(--line);background:rgba(11,11,14,.9);position:sticky;top:0;z-index:10;backdrop-filter:blur(8px)}
+.brand{display:flex;align-items:center;gap:9px;text-decoration:none;font-weight:800;letter-spacing:.02em}
+.brand img{display:block;border-radius:6px}
+.brand b{color:var(--accent);font-weight:800}
+.brand span{letter-spacing:.16em;text-transform:uppercase;font-size:12px}
+.top .tag{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);border-left:1px solid var(--line);padding-left:12px}
+.top .back{margin-left:auto;font-size:12px;color:var(--mut);text-decoration:none}
+.top .back:hover{color:var(--ink)}
+.app{display:grid;grid-template-columns:380px minmax(0,1fr);gap:24px;padding:24px 20px 48px;max-width:1400px;margin:0 auto;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
+.panel h1{margin:0 0 8px;font-size:24px;letter-spacing:-.01em;line-height:1.15}
+.lede{margin:0 0 16px;color:var(--mut);font-size:13px}
+.group{display:flex;flex-direction:column;gap:12px}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.label{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
+.label small{font-weight:500;letter-spacing:.02em;text-transform:none;color:var(--mut);opacity:.8}
+input[type=text],input[type=number],select{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;width:100%;outline:none}
+input[type=text]:focus,input[type=number]:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,90,42,.18)}
+input[type=file]{width:100%;font-size:12px;color:var(--mut)}
+input[type=file]::file-selector-button{font:inherit;font-size:12px;font-weight:600;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-right:10px;cursor:pointer}
+input[type=file]::file-selector-button:hover{border-color:var(--accent)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 84px;gap:10px}
+.checks{display:flex;flex-direction:column;gap:7px;margin-top:2px}
+.checks label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);cursor:pointer}
+.checks input{accent-color:var(--accent);width:15px;height:15px}
+.actions{display:flex;gap:10px;margin-top:18px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:10px;padding:10px 16px;font-weight:600;font-size:13px;cursor:pointer;text-decoration:none}
+.btn:hover{border-color:#3a3a46}
+.btn:disabled{opacity:.45;cursor:default}
+.btn--accent{background:var(--accent);border-color:var(--accent);color:var(--inkdark);flex:1}
+.btn--accent:hover:not(:disabled){background:#ff6c40;border-color:#ff6c40}
+.prog{height:6px;background:var(--panel2);border-radius:3px;overflow:hidden;margin-top:14px}
+.prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .12s linear}
+.status{margin:9px 0 0;font-size:12px;color:var(--mut);min-height:2.8em}
+.status.err{color:var(--err)}
+.pick{margin-top:14px;border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.pick .row{display:grid;grid-template-columns:118px 1fr;gap:10px}
+.pick .row span{color:var(--mut)}
+.pick .row b{font-weight:600;color:var(--ink);word-break:break-word}
+.pick .note{color:var(--accent2);font-size:12px}
+.stage{min-width:0;display:flex;flex-direction:column;gap:22px}
+.previews{display:flex;gap:20px;align-items:flex-start;justify-content:center;flex-wrap:wrap}
+.preview{margin:0;display:flex;flex-direction:column;align-items:center;gap:8px}
+.preview canvas{display:block;height:min(62vh,620px);width:auto;border-radius:14px;background:#000;box-shadow:0 18px 50px -18px rgba(0,0,0,.8),0 0 0 1px var(--line)}
+.preview--sq canvas{height:min(46vh,440px)}
+.preview figcaption{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
+.preview.empty canvas{opacity:.35}
+.outs{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
+.outcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.outcard__head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px}
+.outcard__head b{font-size:13px}
+.outcard__head span{color:var(--mut)}
+.outcard video{width:100%;border-radius:10px;background:#000;display:block;max-height:420px}
+.outcard .dl{align-self:flex-start}
+@media (max-width:960px){.app{grid-template-columns:1fr;padding:16px 14px 40px}.panel{order:2}.stage{order:1}.preview canvas{height:min(48vh,440px)}.preview--sq canvas{height:min(36vh,320px)}}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.png" alt="" width="28" height="28"><span>Cyntron <b>Records</b></span></a>
+  <span class="tag">Promo Loop</span>
+  <a class="back" href="index.html">&larr; Back to site</a>
+</header>
+
+<main class="app">
+  <aside class="panel">
+    <h1>Promo Loop</h1>
+    <p class="lede">Turn one finished track into a vertical 1080&times;1920 clip and a square 1080&times;1080 clip. The tool finds the hardest section by bass-weighted loudness, then adds cover art, title, artist and a waveform. Everything runs in your browser. Nothing is uploaded.</p>
+
+    <div class="group">
+      <label class="field">
+        <span class="label">Audio file <small>mp3, wav, m4a, flac or ogg</small></span>
+        <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg">
+      </label>
+      <label class="field">
+        <span class="label">Cover art <small>optional</small></span>
+        <input id="cover" type="file" accept="image/*">
+      </label>
+      <div class="grid2">
+        <label class="field"><span class="label">Title</span><input id="title" type="text" placeholder="Track title" autocomplete="off"></label>
+        <label class="field"><span class="label">Artist</span><input id="artist" type="text" value="SOFTMAP" autocomplete="off"></label>
+      </div>
+      <div class="grid3">
+        <label class="field"><span class="label">Clip (s)</span><input id="dur" type="number" value="15" min="1" max="120" step="0.5"></label>
+        <label class="field"><span class="label">Start (s) <small>blank = auto</small></span><input id="start" type="number" min="0" step="0.1" placeholder="auto"></label>
+        <label class="field"><span class="label">FPS</span><select id="fps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select></label>
+      </div>
+      <div class="checks">
+        <label><input id="wave" type="checkbox" checked> Animated waveform</label>
+        <label><input id="vvert" type="checkbox" checked> Vertical 1080&times;1920</label>
+        <label><input id="vsq" type="checkbox" checked> Square 1080&times;1080</label>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="render" class="btn btn--accent" disabled>Render clips</button>
+      <button id="cancel" class="btn" hidden>Cancel</button>
+    </div>
+    <div class="prog"><i id="pg"></i></div>
+    <p id="status" class="status">Choose an audio file to start.</p>
+    <div id="pick" class="pick" hidden></div>
+  </aside>
+
+  <section class="stage">
+    <div class="previews">
+      <figure class="preview" id="figVert"><canvas id="cvVert" width="1080" height="1920"></canvas><figcaption>Vertical &middot; 1080&times;1920</figcaption></figure>
+      <figure class="preview preview--sq" id="figSq"><canvas id="cvSq" width="1080" height="1080"></canvas><figcaption>Square &middot; 1080&times;1080</figcaption></figure>
+    </div>
+    <div id="out" class="outs"></div>
+  </section>
+</main>
+
+<script src="promo-loop.01.js"></script>
+<script src="promo-loop.02.js"></script>
+<script src="promo-loop.03.js"></script>
+<script src="promo-loop.04.js"></script>
+<script src="promo-loop.05.js"></script>
+<script src="promo-loop.06.js"></script>
+<script src="promo-loop.07.js"></script>
+<script src="promo-loop.08.js"></script>
+</body>
+</html>

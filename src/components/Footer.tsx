@@ -17,6 +17,7 @@ export const Footer: React.FC<{ setCurrentTab: (tab: string) => void }> = ({ set
         <button className="footer-link" onClick={() => setCurrentTab('releases')}>Releases</button>
         <button className="footer-link" onClick={() => setCurrentTab('artists')}>Artists</button>
         <button className="footer-link" onClick={() => setCurrentTab('soundlab')}>Sound Lab</button>
+        <a className="footer-link" href="promo-loop.html">Promo Loop</a>
       </div>
       <div className="footer__col">
         <h2>Get involved</h2>
