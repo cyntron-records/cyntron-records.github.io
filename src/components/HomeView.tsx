@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Upload } from 'lucide-react';
-import { Artist, Release, LABEL } from '../data';
+import { Artist, Release, LABEL, formatDate } from '../data';
 import { CoverArt, SpotifyPlayer } from './CoverArt';
 import { useReveal } from '../hooks/useReveal';
 
@@ -246,7 +246,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
                   <h3 className="catalog__panel-title">{active.title}</h3>
                   <p className="catalog__panel-meta">
                     {active.artist}
-                    {active.releaseDate ? ` · ${new Date(`${active.releaseDate}T00:00`).getFullYear()}` : ''}
+                    {formatDate(active.releaseDate) ? ` · ${formatDate(active.releaseDate)}` : ''}
                   </p>
                   <div className="player">
                     <SpotifyPlayer key={active.id} kind="album" id={active.spotifyAlbumId} title={active.title} />

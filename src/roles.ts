@@ -48,5 +48,6 @@ export const roleSummary = (user: any) => {
   }
   if (strongest) return `${ROLE_LABEL[strongest.role]}${strongest.labelName ? ` · ${strongest.labelName}` : ''}`;
   const creator = rolesOf(user)[0];
-  return creator ? ROLE_LABEL[creator.role] : user.role || 'artist';
+  if (creator) return ROLE_LABEL[creator.role] || creator.role;
+  return ROLE_LABEL[user.role as RoleId] || user.role || 'Artist';
 };

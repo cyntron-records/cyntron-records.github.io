@@ -16,6 +16,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -63,6 +64,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
       if (target?.isConnected) target.focus({ preventScroll: true });
     };
   }, [isOpen, returnFocusRef]);
+
+  // Free servers can take up to a minute to wake up. Tell the visitor what is happening.
+  useEffect(() => {
+    if (!loading) {
+      setSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlow(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   if (!isOpen) return null;
 
@@ -182,8 +193,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
           </div>
 
           <button type="submit" disabled={loading} className="btn btn--accent btn--block">
-            {loading ? 'One moment…' : isRegister ? 'Create artist account' : 'Sign in'}
+            {loading ? (slow ? 'Still waking the server…' : 'One moment…') : isRegister ? 'Create artist account' : 'Sign in'}
           </button>
+          {loading && slow && (
+            <p className="modal__hint" role="status">
+              The free server was asleep. Waking it can take up to a minute. Keep this window open.
+            </p>
+          )}
         </form>
 
         <p className="modal__switch">

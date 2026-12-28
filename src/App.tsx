@@ -10,7 +10,7 @@ import { DemoDropView } from './components/DemoDropView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { LabelPlatformView } from './components/LabelPlatformView';
 import { SiteFx } from './components/SiteFx';
-import { api } from './api';
+import { api, warmApi } from './api';
 import { isStaff } from './roles';
 import { ARTISTS, RELEASES } from './data';
 
@@ -33,6 +33,10 @@ export default function App() {
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    warmApi();
   }, []);
 
   useEffect(() => {

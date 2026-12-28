@@ -106,14 +106,14 @@ export const RELEASES: Release[] = [
   },
   {
     id: 'rippjxw-latest',
-    title: 'Latest release',
+    title: 'MONTAGEM DEVAGAR',
     artist: 'RIPPJXW',
     genre: 'Brazilian phonk',
     spotifyAlbumId: '3XJsWU5KJKRWvVakjOnqT2',
   },
   {
     id: 'beomseo-voxa',
-    title: 'Featured album',
+    title: 'MONTAGEM ORBITA LARANJA',
     artist: 'DJ Beomseo & DJ Voxa',
     genre: 'Electronic',
     spotifyAlbumId: '2DjmUprKD2WQeZyiahclyu',
@@ -122,3 +122,12 @@ export const RELEASES: Release[] = [
 
 export const spotifyEmbed = (kind: 'album' | 'artist' | 'track', id: string) =>
   `https://open.spotify.com/embed/${kind}/${id}?utm_source=generator&theme=0`;
+
+/** One date style for the public site: "Jun 3, 2026". Returns null for a missing or invalid date. */
+export const formatDate = (value?: string) => {
+  const day = (value || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const date = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+};

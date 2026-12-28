@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api';
+import { formatDate } from '../data';
 import { isStaff } from '../roles';
 import { AlertCircle, CheckCircle, ChevronUp, Clock, FileText, Send, Upload } from 'lucide-react';
 
@@ -398,7 +399,7 @@ export const DemoDropView: React.FC<DemoDropViewProps> = ({ user, onOpenAuth }) 
                   )}
 
                   <div className="demo-item__foot">
-                    <span>Submitted {new Date(demo.createdAt).toLocaleDateString()}</span>
+                    <span>Submitted {formatDate(String(demo.createdAt || '')) || 'recently'}</span>
                     {demo.rating > 0 && <span style={{ color: 'var(--accent-ink)' }}>Rating {demo.rating} / 5</span>}
                   </div>
                 </div>

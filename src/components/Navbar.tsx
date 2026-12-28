@@ -75,16 +75,23 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, user,
 
           <div className="nav__actions">
             {user ? (
-              <div className="user" title={`${user.name || 'Account'} · ${roleSummary(user)}`}>
-                <span className="user__mark" aria-hidden="true">{user.name?.[0]?.toUpperCase() || 'U'}</span>
-                <span className="user__name">
-                  {user.name}
-                  <small>{roleSummary(user)}</small>
-                </span>
-                <button onClick={onLogout} className="icon-btn" aria-label="Log out" title="Log out">
-                  <LogOut aria-hidden="true" />
-                </button>
-              </div>
+              <>
+                {!isStaff(user) && (
+                  <button onClick={() => go('submit')} className="btn btn--accent btn--sm nav__cta">
+                    <Upload aria-hidden="true" /> My submissions
+                  </button>
+                )}
+                <div className="user" title={`${user.name || 'Account'} · ${roleSummary(user)}`}>
+                  <span className="user__mark" aria-hidden="true">{user.name?.[0]?.toUpperCase() || 'U'}</span>
+                  <span className="user__name">
+                    {user.name}
+                    <small>{roleSummary(user)}</small>
+                  </span>
+                  <button onClick={onLogout} className="icon-btn" aria-label="Log out" title="Log out">
+                    <LogOut aria-hidden="true" />
+                  </button>
+                </div>
+              </>
             ) : (
               <>
                 <button onClick={onOpenAuth} className="btn btn--ghost btn--sm btn--login">

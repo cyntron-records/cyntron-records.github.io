@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowLeft, ArrowUpRight, ExternalLink } from 'lucide-react';
-import { Artist, RELEASES } from '../data';
+import { Artist, RELEASES, formatDate } from '../data';
 import { CoverArt, SpotifyPlayer } from './CoverArt';
 import { useReveal } from '../hooks/useReveal';
 
@@ -89,7 +89,7 @@ export const ArtistsView: React.FC<{ artists: Artist[]; selectedId?: string }> =
                   <CoverArt seed={release.id} title={release.title} meta={release.artist} />
                   <div className="card__body">
                     <h3 className="card__title" style={{ marginTop: 6 }}>{release.title}</h3>
-                    <p className="card__meta">{release.genre}</p>
+                    <p className="card__meta">{release.genre}{formatDate(release.releaseDate) ? ` · ${formatDate(release.releaseDate)}` : ''}</p>
                     <div className="player">
                       <SpotifyPlayer kind="album" id={release.spotifyAlbumId} title={release.title} />
                     </div>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api';
-import { AlertCircle, RefreshCw, Search, Shield, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, Link2, RefreshCw, Search, Shield, Sparkles } from 'lucide-react';
 import { CountUp } from './CountUp';
 import { Segmented } from './Segmented';
 
@@ -8,6 +8,8 @@ const STATUSES = ['All', 'Pending', 'Shortlisted', 'Signed', 'Reviewed', 'Reject
 
 export const AdminDashboard: React.FC = () => {
   const [demos, setDemos] = useState<any[]>([]);
+  const [labels, setLabels] = useState<{ id: string; name: string }[]>([]);
+  const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({});
   const [loadingAIId, setLoadingAIId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -15,7 +17,15 @@ export const AdminDashboard: React.FC = () => {
 
   const fetchDemos = async () => {
     try {
-      setDemos(await api('/api/demos'));
+      const [nextDemos, platform] = await Promise.all([
+        api('/api/demos'),
+        api('/api/platform').catch(() => null),
+      ]);
+      const list = Array.isArray(nextDemos) ? nextDemos : [];
+      setDemos(list);
+      setLabels(Array.isArray(platform?.labels) ? platform.labels.map((l: any) => ({ id: l.id, name: l.name })) : []);
+      // Re-read the server text so an AI review (or another page's edit) shows at once.
+      setFeedbackDrafts(Object.fromEntries(list.map((demo: any) => [demo.id, demo.feedback || ''])));
       setError('');
     } catch (e: any) {
       setError(e.message);
@@ -38,6 +48,9 @@ export const AdminDashboard: React.FC = () => {
   const handleUpdateStatus = (id: string, status: string) => patchDemo(id, { status });
   const handleUpdateFeedback = (id: string, feedback: string, rating: number) =>
     patchDemo(id, { feedback, rating });
+  const labelNameOf = (labelId: string | null) =>
+    labelId ? labels.find((label) => label.id === labelId)?.name || 'Routed label' : 'Unassigned';
+  const safeLink = (url: unknown) => (typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '');
 
   const handleRunAIAnalysis = async (id: string) => {
     setLoadingAIId(id);
@@ -150,7 +163,22 @@ export const AdminDashboard: React.FC = () => {
 
                 <p style={{ marginTop: 8, fontSize: 13, color: 'var(--muted)' }}>
                   Artist <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{demo.artistName}</span>
+                  {' · '}Label <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{labelNameOf(demo.labelId)}</span>
                 </p>
+
+                {safeLink(demo.soundcloudUrl) && (
+                  <div className="demo-card__links">
+                    <a
+                      className="demo-card__link"
+                      href={safeLink(demo.soundcloudUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={safeLink(demo.soundcloudUrl)}
+                    >
+                      <Link2 aria-hidden="true" /> Open track link <ArrowUpRight aria-hidden="true" />
+                    </a>
+                  </div>
+                )}
 
                 {demo.bio && <p className="demo-card__bio">{demo.bio}</p>}
 
@@ -179,7 +207,7 @@ export const AdminDashboard: React.FC = () => {
                       step={0.5}
                       className="input"
                       value={demo.rating || 0}
-                      onChange={(e) => handleUpdateFeedback(demo.id, demo.feedback, Number(e.target.value))}
+                      onChange={(e) => handleUpdateFeedback(demo.id, feedbackDrafts[demo.id] ?? demo.feedback ?? '', Number(e.target.value))}
                     />
                   </div>
 
@@ -188,7 +216,8 @@ export const AdminDashboard: React.FC = () => {
                     <input
                       type="text"
                       className="input"
-                      defaultValue={demo.feedback || ''}
+                      value={feedbackDrafts[demo.id] ?? demo.feedback ?? ''}
+                      onChange={(e) => setFeedbackDrafts((drafts) => ({ ...drafts, [demo.id]: e.target.value }))}
                       onBlur={(e) => handleUpdateFeedback(demo.id, e.target.value, demo.rating)}
                       placeholder="Add constructive notes…"
                     />

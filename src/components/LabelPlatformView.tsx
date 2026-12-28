@@ -40,12 +40,34 @@ type TabId = (typeof TABS)[number]['id'];
 
 const RELEASE_STATUSES = ['Planned', 'In production', 'Delivered', 'Scheduled', 'Released', 'On hold'];
 const ROSTER_STATUSES = ['active', 'prospect', 'on-hold'];
+const DEMO_STATUSES = ['Pending', 'Reviewed', 'Shortlisted', 'Signed', 'Rejected'];
 const TODAY = new Date().toISOString().slice(0, 10);
 /** A release counts as upcoming until it is out or on hold and its date is today or later. */
 const isUpcomingRelease = (release: { status: string; releaseDate: string }) =>
   release.status !== 'Released' && release.status !== 'On hold' && release.releaseDate >= TODAY;
+/** Tracker rows use the same upcoming / released rules as the local Desk rows. */
+const trackerIsUpcoming = (release: TrackerRelease) =>
+  Boolean(release.sortDate && release.sortDate >= TODAY && !['canceled', 'released'].includes(release.status.toLowerCase()));
+const trackerIsReleased = (release: TrackerRelease) =>
+  Boolean(release.sortDate && (release.sortDate < TODAY || release.status.toLowerCase() === 'released'));
 /** Sheet label names are free text ("BS Records", "B.S. Records "), and "Records" is often dropped. */
 const normName = (value: string) => (value || '').toLowerCase().replace(/[^a-z0-9]+/g, '').replace(/records$/, '');
+/** Same title and artist in the Desk and in the sheet = one release. */
+const releaseKey = (title: string, artist: string) => `${normName(title)}|${normName(artist)}`;
+/** One release calendar for both tabs. A local Desk row replaces a tracker row with the same title + artist. */
+const buildCalendar = (local: Release[], sheetRows: TrackerRelease[]) => {
+  const localKeys = new Set(local.map((release) => releaseKey(release.title, release.artistName)));
+  const sheetKeys = new Set(sheetRows.map((row) => releaseKey(row.title, row.artistName)));
+  const sheetOnly = sheetRows.filter((row) => !localKeys.has(releaseKey(row.title, row.artistName)));
+  const localOnly = local.filter((release) => !sheetKeys.has(releaseKey(release.title, release.artistName)));
+  return {
+    sheetOnly,
+    localOnly,
+    total: local.length + sheetOnly.length,
+    upcoming: local.filter(isUpcomingRelease).length + sheetOnly.filter(trackerIsUpcoming).length,
+    released: local.filter((release) => release.status === 'Released').length + sheetOnly.filter(trackerIsReleased).length,
+  };
+};
 const KIND_LABEL: Record<string, string> = { parent: 'Parent label', label: 'Label', sublabel: 'Sublabel' };
 
 const emptyRelease = { labelId: '', title: '', artistId: '', artistName: '', genre: '', releaseDate: '', status: 'Planned' };
@@ -165,10 +187,15 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
     return tracker.releases.filter((release) => labelIdByName.get(normName(release.label)) === scopeId);
   }, [tracker, scopeId, labelIdByName]);
 
+  // One calendar for the Tracker and Desk tabs: local rows plus tracker rows, counted the same in both views.
+  const calendar = useMemo(() => buildCalendar(scoped.releases, activeTracker), [scoped.releases, activeTracker]);
+
   const canEditFor = (labelId: string | null) => Boolean(labelId && labels.find((label) => label.id === labelId)?.canEdit);
   const canAdminFor = (labelId: string | null) => Boolean(labelId && labels.find((label) => label.id === labelId)?.canAdmin);
   const canReviewFor = (labelId: string | null) =>
     labelId ? Boolean(labels.find((label) => label.id === labelId)?.canReview) : labels.some((label) => label.canReview);
+  // Deleting a submission follows the release and roster rule: admins of that label; unassigned demos need a Cyntron admin.
+  const canDeleteDemo = (labelId: string | null) => (labelId ? canAdminFor(labelId) : Boolean(me?.cyntronAdmin));
   const editableLabels = labels.filter((label) => label.canEdit);
   const reviewLabels = labels.filter((label) => label.canReview);
   const showTeam = groupMode ? Boolean(me?.cyntronAdmin) : Boolean(active?.canAdmin);
@@ -183,12 +210,13 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
     () =>
       labels.map((label) => {
         const rels = releases.filter((release) => release.labelId === label.id);
+        const rows = tracker.releases.filter((row) => (labelIdByName.get(normName(row.label)) || null) === label.id);
+        const counts = buildCalendar(rels, rows);
         const queue = (distro?.releases || []).filter((row) => row.labelId === label.id);
         const review = demos.filter((demo) => demo.labelId === label.id && demo.status === 'Pending');
-        const up = rels.filter(isUpcomingRelease).length;
-        return { id: label.id, name: label.name, accent: label.accent, releases: rels.length, queue: queue.length, upcoming: up, review: review.length };
+        return { id: label.id, name: label.name, accent: label.accent, releases: counts.total, queue: queue.length, upcoming: counts.upcoming, review: review.length };
       }),
-    [labels, releases, demos, distro],
+    [labels, releases, demos, distro, tracker, labelIdByName],
   );
 
   // Repeat the items so a 1–2 label desk still fills the strip and loops cleanly.
@@ -199,19 +227,10 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
     return [...base, ...base];
   }, [tickerItems]);
 
-  const upcoming = scoped.releases.filter(isUpcomingRelease).length;
-  const released = scoped.releases.filter((release) => release.status === 'Released').length;
+  // Both release views count the same calendar: local rows plus sheet-only rows.
   const pending = scoped.demos.filter((demo) => demo.status === 'Pending').length;
-
-  const trackedUpcoming = activeTracker.filter(
-    (release) =>
-      release.sortDate && release.sortDate >= TODAY && !['canceled', 'released'].includes(release.status.toLowerCase()),
-  ).length;
-  const trackedReleased = activeTracker.filter(
-    (release) => release.sortDate && (release.sortDate < TODAY || release.status.toLowerCase() === 'released'),
-  ).length;
-  const kpiUpcoming = source === 'tracker' ? trackedUpcoming : upcoming;
-  const kpiReleased = source === 'tracker' ? trackedReleased : released;
+  const kpiUpcoming = calendar.upcoming;
+  const kpiReleased = calendar.released;
 
   const headline =
     activeTab === 'roster'
@@ -222,7 +241,7 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
           ? { label: 'Distro releases', value: distroRows.length }
           : activeTab === 'team'
             ? { label: 'Team roles', value: scopeId === ALL ? team.length : team.filter((member) => member.labelId === scopeId).length }
-            : { label: 'Releases', value: source === 'tracker' ? activeTracker.length : scoped.releases.length };
+            : { label: 'Releases', value: calendar.total };
 
   const accentOf = (labelId: string | null) =>
     labels.find((label) => label.id === labelId)?.accent || 'var(--muted)';
@@ -281,11 +300,60 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
   const routeDemo = (id: string, labelId: string) =>
     void run(() => api(`/api/demos/${id}`, { method: 'PATCH', body: { labelId: labelId || null } }), 'Submission routed.');
 
+  const setDemoStatus = (demo: Demo, status: string) =>
+    void run(() => api(`/api/demos/${demo.id}`, { method: 'PATCH', body: { status } }), `Submission marked ${status}.`);
+
+  const removeDemo = (demo: Demo) => {
+    if (!window.confirm(`Delete the submission “${demo.trackTitle}” by ${demo.artistName}? This cannot be undone.`)) return;
+    void run(() => api(`/api/demos/${demo.id}`, { method: 'DELETE' }), 'Submission deleted.');
+  };
+
   const openLabel = (nextSlug: string) => {
     setForm('');
     setNotice('');
     setError('');
     window.location.hash = '#/manage/' + nextSlug;
+  };
+
+  // One row style for sheet releases, used by the Tracker view and by the read-only part of the Desk view.
+  const renderSheetRow = (row: TrackerRelease) => {
+    const rowLabelId = labelIdByName.get(normName(row.label)) || null;
+    const safeLink = /^https?:\/\//i.test(row.link) ? row.link : '';
+    return (
+      <div className="ops-row ops-row--sheet" key={row.id}>
+        <span
+          className="ops-art"
+          style={{ background: rowLabelId ? accentOf(rowLabelId) : 'var(--line-strong)' }}
+          aria-hidden="true"
+        >
+          {(row.title || row.artistName || '?').charAt(0).toUpperCase()}
+        </span>
+        <div className="ops-row__main">
+          <p className="ops-row__title">{row.title || 'Untitled release'}</p>
+          <p className="ops-row__meta">
+            {[row.artistName, row.genre, row.status, row.releaseNo ? `#${row.releaseNo}` : '']
+              .filter(Boolean)
+              .join(' · ') || 'No details filled in yet'}
+          </p>
+        </div>
+        <span className="ops-cell">{row.releaseDate || 'No date'}</span>
+        <span className="chip">{row.label || 'No label'}</span>
+        {safeLink ? (
+          <a
+            className="icon-btn ops-row__link"
+            href={safeLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Open the track link for ${row.title || 'this release'}`}
+            title="Open the track link"
+          >
+            <ArrowUpRight aria-hidden="true" />
+          </a>
+        ) : (
+          <span aria-hidden="true" />
+        )}
+      </div>
+    );
   };
 
   return (
@@ -441,51 +509,26 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                           </span>
                         </p>
                       )}
-                      {!trackerLoading && !trackerError && tracker.configured && activeTracker.length === 0 && (
+                      {!trackerLoading && !trackerError && tracker.configured && activeTracker.length === 0 && calendar.localOnly.length === 0 && (
                         <p className="ops-empty">
                           No rows in the sheet for this label yet — the sheet's <strong>Label</strong> column decides which label a release belongs to.
                         </p>
                       )}
-                      {!trackerLoading &&
-                        activeTracker.map((row) => {
-                          const rowLabelId = labelIdByName.get(normName(row.label)) || null;
-                          const safeLink = /^https?:\/\//i.test(row.link) ? row.link : '';
-                          return (
-                            <div className="ops-row ops-row--sheet" key={row.id}>
-                              <span
-                                className="ops-art"
-                                style={{ background: rowLabelId ? accentOf(rowLabelId) : 'var(--line-strong)' }}
-                                aria-hidden="true"
-                              >
-                                {(row.title || row.artistName || '?').charAt(0).toUpperCase()}
-                              </span>
-                              <div className="ops-row__main">
-                                <p className="ops-row__title">{row.title || 'Untitled release'}</p>
-                                <p className="ops-row__meta">
-                                  {[row.artistName, row.genre, row.status, row.releaseNo ? `#${row.releaseNo}` : '']
-                                    .filter(Boolean)
-                                    .join(' · ') || 'No details filled in yet'}
-                                </p>
-                              </div>
-                              <span className="ops-cell">{row.releaseDate || 'No date'}</span>
-                              <span className="chip">{row.label || 'No label'}</span>
-                              {safeLink ? (
-                                <a
-                                  className="icon-btn ops-row__link"
-                                  href={safeLink}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={`Open the track link for ${row.title || 'this release'}`}
-                                  title="Open the track link"
-                                >
-                                  <ArrowUpRight aria-hidden="true" />
-                                </a>
-                              ) : (
-                                <span aria-hidden="true" />
-                              )}
-                            </div>
-                          );
-                        })}
+                      {!trackerLoading && activeTracker.map((row) => renderSheetRow(row))}
+                      {!trackerLoading && !trackerError && tracker.configured && calendar.localOnly.length > 0 && (
+                        <>
+                          <p className="ops-subnote">
+                            {calendar.localOnly.length === 1 ? '1 release' : `${calendar.localOnly.length} releases`} from the Desk · not in the sheet yet. Add them to the sheet when they are ready.
+                          </p>
+                          {calendar.localOnly.map((release) =>
+                            renderSheetRow({
+                              id: 'desk-' + release.id, releaseNo: null, ticketId: '', title: release.title, artistName: release.artistName,
+                              artistCount: '', link: '', status: release.status, approvedBy: '', label: nameOf(release.labelId), explicit: '',
+                              releaseDate: release.releaseDate, sortDate: release.releaseDate, coverArt: '', genre: release.genre,
+                            }),
+                          )}
+                        </>
+                      )}
                     </>
                   ) : (
                     <>
@@ -583,7 +626,9 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                           </div>
                         </form>
                       )}
-                      {scoped.releases.length === 0 && <p className="ops-empty">No local releases yet. Add the first one.</p>}
+                      {scoped.releases.length === 0 && calendar.sheetOnly.length === 0 && (
+                        <p className="ops-empty">No releases yet. Add the first local release, or check the Tracker view.</p>
+                      )}
                       {scoped.releases.map((release) => {
                         const editable = canEditFor(release.labelId);
                         return (
@@ -636,7 +681,14 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                           </div>
                         );
                       })}
-
+                      {calendar.sheetOnly.length > 0 && (
+                        <>
+                          <p className="ops-subnote">
+                            {calendar.sheetOnly.length === 1 ? '1 release' : `${calendar.sheetOnly.length} releases`} from the Tracker sheet · read-only here. Edit these rows in the sheet, or add them in the Desk.
+                          </p>
+                          {calendar.sheetOnly.map((row) => renderSheetRow(row))}
+                        </>
+                      )}
                     </>
                   )}
                 </div>
@@ -736,7 +788,7 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                     const editable = canEditFor(artist.labelId);
                     return (
                       <div className="ops-row" key={artist.id}>
-                        <span className="ops-mono" style={{ color: accentOf(artist.labelId), background: 'var(--surface-2)' }} aria-hidden="true">
+                        <span className="ops-mono" style={{ color: `color-mix(in srgb, ${accentOf(artist.labelId)} 55%, var(--ink))`, background: 'var(--surface-2)' }} aria-hidden="true">
                           {artist.name.charAt(0).toUpperCase()}
                         </span>
                         <div className="ops-row__main">
@@ -804,33 +856,60 @@ export const LabelPlatformView: React.FC<{ slug: string }> = ({ slug }) => {
                         : 'No submissions are routed to this label yet. Unassigned demos sit on the Cyntron Records page.'}
                     </p>
                   )}
-                  {scoped.demos.map((demo) => (
-                    <div className="ops-row ops-row--inbox" key={demo.id}>
-                      <span className="ops-mono" style={{ color: accentOf(demo.labelId), background: 'var(--surface-2)' }} aria-hidden="true">
-                        {demo.trackTitle.charAt(0).toUpperCase()}
-                      </span>
-                      <div className="ops-row__main">
-                        <p className="ops-row__title">{demo.trackTitle}</p>
-                        <p className="ops-row__meta">
-                          {demo.artistName}
-                          {demo.genre ? ` · ${demo.genre}` : ''} · {nameOf(demo.labelId)}
-                        </p>
+                  {scoped.demos.map((demo) => {
+                    const canReview = canReviewFor(demo.labelId);
+                    return (
+                      <div className="ops-row ops-row--inbox" key={demo.id}>
+                        <span className="ops-mono" style={{ color: `color-mix(in srgb, ${accentOf(demo.labelId)} 55%, var(--ink))`, background: 'var(--surface-2)' }} aria-hidden="true">
+                          {demo.trackTitle.charAt(0).toUpperCase()}
+                        </span>
+                        <div className="ops-row__main">
+                          <p className="ops-row__title">{demo.trackTitle}</p>
+                          <p className="ops-row__meta">
+                            {demo.artistName}
+                            {demo.genre ? ` · ${demo.genre}` : ''} · {nameOf(demo.labelId)}
+                          </p>
+                        </div>
+                        <select
+                          className="input ops-row__ctl"
+                          value={demo.labelId || ''}
+                          onChange={(event) => routeDemo(demo.id, event.target.value)}
+                          aria-label={`Route ${demo.trackTitle} to a label`}
+                          disabled={busy || !canReview}
+                        >
+                          {me?.cyntronStaff && <option value="">Unassigned</option>}
+                          {reviewLabels.map((label) => (
+                            <option key={label.id} value={label.id}>{label.name}</option>
+                          ))}
+                        </select>
+                        <select
+                          className="input ops-row__ctl"
+                          value={demo.status}
+                          onChange={(event) => setDemoStatus(demo, event.target.value)}
+                          aria-label={`Review status for ${demo.trackTitle}`}
+                          disabled={busy || !canReview}
+                        >
+                          {DEMO_STATUSES.map((status) => (
+                            <option key={status} value={status}>{status}</option>
+                          ))}
+                          {!DEMO_STATUSES.includes(demo.status) && <option value={demo.status}>{demo.status}</option>}
+                        </select>
+                        {canDeleteDemo(demo.labelId) ? (
+                          <button
+                            type="button"
+                            className="icon-btn ops-row__del"
+                            onClick={() => removeDemo(demo)}
+                            aria-label={`Delete ${demo.trackTitle}`}
+                            title="Delete submission"
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <span aria-hidden="true" />
+                        )}
                       </div>
-                      <select
-                        className="input ops-row__ctl"
-                        value={demo.labelId || ''}
-                        onChange={(event) => routeDemo(demo.id, event.target.value)}
-                        aria-label={`Route ${demo.trackTitle} to a label`}
-                        disabled={busy || !canReviewFor(demo.labelId)}
-                      >
-                        {me?.cyntronStaff && <option value="">Unassigned</option>}
-                        {reviewLabels.map((label) => (
-                          <option key={label.id} value={label.id}>{label.name}</option>
-                        ))}
-                      </select>
-                      <span className={`status status--${demo.status.toLowerCase()}`}>{demo.status}</span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

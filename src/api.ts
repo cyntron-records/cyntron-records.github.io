@@ -1,7 +1,20 @@
 const BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '');
 
-export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+// Render's free plan sleeps when idle, so the first request can take up to a minute.
+const DEFAULT_TIMEOUT_MS = 120_000;
+
+// Wake the API while the visitor reads the page, so the first sign-in or submission is faster.
+export function warmApi() {
+  fetch(`${BASE}/api/health`, { cache: 'no-store' }).catch(() => {});
+}
+
+export async function api<T = any>(
+  path: string,
+  opts: { method?: string; body?: unknown; timeoutMs?: number } = {},
+): Promise<T> {
   const token = localStorage.getItem('cyntron_token');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}`, {
@@ -11,9 +24,16 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
+      signal: controller.signal,
     });
   } catch {
-    throw new Error("Can't reach the server. If it was idle, wait a few seconds and try again.");
+    throw new Error(
+      controller.signal.aborted
+        ? 'The server is taking too long to answer. Wait a moment and try again.'
+        : "Can't reach the server. If it was idle, wait a few seconds and try again.",
+    );
+  } finally {
+    clearTimeout(timer);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Request failed.');

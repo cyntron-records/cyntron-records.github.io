@@ -1,11 +1,8 @@
 import React from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import { Release } from '../data';
+import { Release, formatDate } from '../data';
 import { CoverArt, SpotifyPlayer } from './CoverArt';
 import { useReveal } from '../hooks/useReveal';
-
-const formatDate = (value?: string) =>
-  value ? new Date(`${value}T00:00`).toLocaleDateString(undefined, { dateStyle: 'medium' }) : null;
 
 export const ReleasesView: React.FC<{ releases: Release[] }> = ({ releases }) => {
   const page = useReveal<HTMLDivElement>();
@@ -26,7 +23,7 @@ export const ReleasesView: React.FC<{ releases: Release[] }> = ({ releases }) =>
               <div className="card__body">
                 <div className="card__eyebrow">
                   <span>{release.genre}</span>
-                  <span>{formatDate(release.releaseDate) ?? 'Out now'}</span>
+                  {formatDate(release.releaseDate) ? <span>{formatDate(release.releaseDate)}</span> : null}
                 </div>
                 <h2 className="card__title" style={{ marginTop: 8 }}>{release.title}</h2>
                 <p className="card__meta">{release.artist}</p>
