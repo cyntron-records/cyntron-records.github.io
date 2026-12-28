@@ -60,7 +60,7 @@ The release calendar opens on **Tracker**, which reads the Google Sheets tracker
 
 ## OUT NOW poster
 
-Label staff get an **Out Now** tab (`#/outnow`) with the **OUT NOW poster** panel. It shows the releases dated today in America/Denver, whether the daily workflow has posted each one to Discord, and a copy button for the Instagram / TikTok caption.
+Label staff get an **Out Now** tab (`#/outnow`) with the **OUT NOW poster** panel. It lists every release, sorted by date. Releases dated on the chosen day (default: today in America/Denver) are highlighted, with their Discord posted status and a copy button for the Instagram / TikTok caption.
 
 `out-now.mjs` is a standalone Node 20 script with no dependencies. Each day at 15:00 UTC (08:00 Denver time in winter) the `.github/workflows/out-now.yml` workflow runs it: it reads the releases from the Cyntron API if a public releases endpoint exists, otherwise from `src/data.ts`, posts one Discord embed per release dated today, and writes captions to `captions/`. It records posted release ids in `out-now-state.json` and commits that file back so a release is never posted twice.
 

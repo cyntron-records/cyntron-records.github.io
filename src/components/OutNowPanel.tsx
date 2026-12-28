@@ -35,7 +35,7 @@ export const OutNowPanel: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState('');
-  const today = todayInZone();
+  const [day, setDay] = useState(todayInZone());
 
   const loadState = async () => {
     setLoading(true);
@@ -63,24 +63,16 @@ export const OutNowPanel: React.FC = () => {
     loadState();
   }, []);
 
-  const todayReleases = useMemo(
+  // Newest dated releases first; releases without a date go last.
+  const allReleases = useMemo(
     () =>
-      RELEASES.filter(
-        (release: any) =>
-          (release.releaseDate || '').slice(0, 10) === today &&
-          !IGNORED_STATUSES.has(String(release.status || '').toLowerCase()),
+      [...RELEASES].sort((a: any, b: any) =>
+        String(b.releaseDate || '').localeCompare(String(a.releaseDate || '')),
       ),
-    [today],
+    [],
   );
 
-  const recent = useMemo(
-    () =>
-      Object.entries(posted)
-        .filter(([, entry]) => entry?.date && entry.date !== today)
-        .sort((a, b) => String(b[1].postedAt || '').localeCompare(String(a[1].postedAt || '')))
-        .slice(0, 5),
-    [posted, today],
-  );
+  const dayCount = allReleases.filter((release: any) => (release.releaseDate || '').slice(0, 10) === day).length;
 
   const copyCaption = async (id: string, text: string) => {
     try {
@@ -102,12 +94,23 @@ export const OutNowPanel: React.FC = () => {
           OUT NOW poster<span className="h1__dot">.</span>
         </h2>
         <p className="lede">
-          Releases dated <strong>{today}</strong> ({TIME_ZONE}). The daily workflow posts each one to Discord once and
-          saves its caption below.
+          All releases, sorted by date. Releases dated <strong>{day}</strong> ({TIME_ZONE}) are highlighted. The daily
+          workflow posts each highlighted release to Discord once and saves its caption.
         </p>
       </div>
 
-      <div className="toolbar" style={{ marginTop: 18 }}>
+      <div className="toolbar" style={{ marginTop: 18, gap: 10, flexWrap: 'wrap' }}>
+        <label className="label" htmlFor="out-now-day" style={{ margin: 0, alignSelf: 'center' }}>
+          Day
+        </label>
+        <input
+          id="out-now-day"
+          type="date"
+          className="input"
+          value={day}
+          onChange={(e) => setDay(e.target.value || todayInZone())}
+          style={{ width: 'auto' }}
+        />
         <button onClick={loadState} className="btn btn--ghost btn--sm" disabled={loading}>
           <RefreshCw aria-hidden="true" /> {loading ? 'Refreshing…' : 'Refresh'}
         </button>
@@ -131,89 +134,101 @@ export const OutNowPanel: React.FC = () => {
         </p>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 16 }}>
-        {todayReleases.length === 0 ? (
-          <p className="demo-empty">No releases are dated {today}. Nothing to post today.</p>
-        ) : (
-          todayReleases.map((release: any) => {
-            const entry = posted[release.id];
-            const caption = buildCaption(release, LABEL.name);
-            const spotifyUrl = release.spotifyAlbumId ? `https://open.spotify.com/album/${release.spotifyAlbumId}` : '';
-            return (
-              <div className="demo-card" key={release.id}>
-                <div className="demo-card__head">
-                  <div style={{ minWidth: 0 }}>
-                    <h3 className="demo-card__title">{release.title}</h3>
-                    <span className="demo-card__genre">{release.genre}</span>
-                  </div>
-                  <span className="chip">
-                    {entry ? (
-                      <>
-                        <Check aria-hidden="true" /> Posted {formatTime(entry.postedAt)}
-                      </>
-                    ) : (
-                      'Not posted yet'
-                    )}
-                  </span>
-                </div>
+      <p className="hint" style={{ marginTop: 14 }}>
+        Showing all {allReleases.length} release(s). {dayCount} dated {day}.
+      </p>
 
-                <p style={{ marginTop: 8, fontSize: 13, color: 'var(--muted)' }}>
-                  Artist <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{release.artist || '—'}</span>
-                  {' · '}Label <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{LABEL.name}</span>
-                  {spotifyUrl && (
-                    <>
-                      {' · '}
-                      <a href={spotifyUrl} target="_blank" rel="noopener noreferrer">
-                        Spotify
-                      </a>
-                    </>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 10 }}>
+        {allReleases.map((release: any) => {
+          const releaseDate = (release.releaseDate || '').slice(0, 10);
+          const ignored = IGNORED_STATUSES.has(String(release.status || '').toLowerCase());
+          const highlighted = releaseDate === day && !ignored;
+          const entry = posted[release.id];
+          const caption = buildCaption(release, LABEL.name);
+          const spotifyUrl = release.spotifyAlbumId ? `https://open.spotify.com/album/${release.spotifyAlbumId}` : '';
+          return (
+            <div
+              className="demo-card"
+              key={release.id}
+              style={highlighted ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)' } : undefined}
+            >
+              <div className="demo-card__head">
+                <div style={{ minWidth: 0 }}>
+                  <h3 className="demo-card__title">{release.title}</h3>
+                  <span className="demo-card__genre">{release.genre}</span>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {highlighted && (
+                    <span className="chip">
+                      <CalendarClock aria-hidden="true" /> OUT NOW
+                    </span>
                   )}
-                </p>
-
-                <div className="field" style={{ marginTop: 14 }}>
-                  <label className="label" htmlFor={`out-now-caption-${release.id}`}>
-                    Instagram / TikTok caption
-                  </label>
-                  <textarea
-                    id={`out-now-caption-${release.id}`}
-                    className="input"
-                    readOnly
-                    rows={6}
-                    value={caption}
-                    style={{ resize: 'vertical', lineHeight: 1.5 }}
-                  />
-                </div>
-
-                <div style={{ marginTop: 10 }}>
-                  <button onClick={() => copyCaption(release.id, caption)} className="btn btn--solid btn--sm">
-                    {copiedId === release.id ? (
-                      <>
-                        <Check aria-hidden="true" /> Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy aria-hidden="true" /> Copy caption
-                      </>
-                    )}
-                  </button>
+                  <span className="chip">
+                    <CalendarClock aria-hidden="true" /> {releaseDate || 'No date'}
+                  </span>
+                  {ignored && <span className="chip">{release.status}</span>}
+                  {entry && (
+                    <span className="chip">
+                      <Check aria-hidden="true" /> Posted {formatTime(entry.postedAt)}
+                    </span>
+                  )}
                 </div>
               </div>
-            );
-          })
-        )}
+
+              <p style={{ marginTop: 8, fontSize: 13, color: 'var(--muted)' }}>
+                Artist <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{release.artist || '—'}</span>
+                {' · '}Label <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{LABEL.name}</span>
+                {spotifyUrl && (
+                  <>
+                    {' · '}
+                    <a href={spotifyUrl} target="_blank" rel="noopener noreferrer">
+                      Spotify
+                    </a>
+                  </>
+                )}
+              </p>
+
+              {highlighted && (
+                <>
+                  <div className="field" style={{ marginTop: 14 }}>
+                    <label className="label" htmlFor={`out-now-caption-${release.id}`}>
+                      Instagram / TikTok caption
+                    </label>
+                    <textarea
+                      id={`out-now-caption-${release.id}`}
+                      className="input"
+                      readOnly
+                      rows={6}
+                      value={caption}
+                      style={{ resize: 'vertical', lineHeight: 1.5 }}
+                    />
+                  </div>
+
+                  <div style={{ marginTop: 10 }}>
+                    <button onClick={() => copyCaption(release.id, caption)} className="btn btn--solid btn--sm">
+                      {copiedId === release.id ? (
+                        <>
+                          <Check aria-hidden="true" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy aria-hidden="true" /> Copy caption
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })}
+        {allReleases.length === 0 && <p className="demo-empty">No releases in the data file yet.</p>}
       </div>
 
-      {recent.length > 0 && (
-        <div style={{ marginTop: 22 }}>
-          <p className="label">Recently posted</p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-            {recent.map(([id, entry]) => (
-              <p key={id} className="hint" style={{ margin: 0 }}>
-                <strong>{entry.title || id}</strong> — {entry.date} · posted {formatTime(entry.postedAt) || 'earlier'}
-              </p>
-            ))}
-          </div>
-        </div>
+      {dayCount === 0 && allReleases.length > 0 && (
+        <p className="hint" style={{ marginTop: 12 }}>
+          No releases are dated {day}. Pick another day above to highlight that day's releases.
+        </p>
       )}
     </section>
   );
