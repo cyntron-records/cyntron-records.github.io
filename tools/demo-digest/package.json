@@ -1,0 +1,16 @@
+{
+  "name": "cyntron-demo-digest",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "digest": "node run.mjs",
+    "dry-run": "node run.mjs --dry-run",
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.13.0"
+  }
+}

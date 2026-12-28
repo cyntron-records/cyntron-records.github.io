@@ -1,0 +1,172 @@
+{
+  "now": "2026-12-28T15:00:00Z",
+  "labels": [
+    { "id": "l-cyntron", "slug": "cyntron", "name": "Cyntron Records" },
+    { "id": "l-bs", "slug": "bs", "name": "BS Records" },
+    { "id": "l-pmsbf", "slug": "pmsbf", "name": "PMSBF Records" },
+    { "id": "l-apex", "slug": "apex", "name": "Apex Media" },
+    { "id": "l-prism", "slug": "prism", "name": "Prism Records" }
+  ],
+  "demos": [
+    {
+      "id": "d01",
+      "artist_name": "Halo Nine",
+      "track_title": "Afterglow",
+      "genre": "House",
+      "status": "Shortlisted",
+      "rating": 4.8,
+      "label_id": "l-cyntron",
+      "created_at": "2026-12-21T19:00:00Z"
+    },
+    {
+      "id": "d02",
+      "artist_name": "Nova Kite",
+      "track_title": "Neon Rain",
+      "genre": "Synthwave",
+      "status": "Shortlisted",
+      "rating": 4.6,
+      "label_id": "l-cyntron",
+      "created_at": "2026-12-27T18:20:00Z"
+    },
+    {
+      "id": "d03",
+      "artist_name": "MC Verve",
+      "track_title": "Fast Lane",
+      "genre": "Hip Hop",
+      "status": "Shortlisted",
+      "rating": 4.4,
+      "label_id": "l-cyntron",
+      "created_at": "2026-12-24T21:40:00Z"
+    },
+    {
+      "id": "d04",
+      "artist_name": "Lowtide",
+      "track_title": "Concrete Bloom",
+      "genre": "Alt R&B",
+      "status": "Reviewed",
+      "rating": 4.2,
+      "label_id": "l-bs",
+      "created_at": "2026-12-26T10:05:00Z"
+    },
+    {
+      "id": "d05",
+      "artist_name": "Solace",
+      "track_title": "Open Water",
+      "genre": "Ambient",
+      "status": "Shortlisted",
+      "rating": 3.9,
+      "label_id": "l-apex",
+      "created_at": "2026-12-23T14:30:00Z"
+    },
+    {
+      "id": "d06",
+      "artist_name": "Dizzy Fern",
+      "track_title": "Static Heart",
+      "genre": "Indie Pop",
+      "status": "Reviewed",
+      "rating": 3.4,
+      "label_id": "l-prism",
+      "created_at": "2026-12-22T09:10:00Z"
+    },
+    {
+      "id": "d07",
+      "artist_name": "Riven",
+      "track_title": "Gold Teeth",
+      "genre": "Trap",
+      "status": "Rejected",
+      "rating": 2.1,
+      "label_id": "l-cyntron",
+      "created_at": "2026-12-22T16:45:00Z"
+    },
+    {
+      "id": "d08",
+      "artist_name": "Aya Mori",
+      "track_title": "Paper Lanterns",
+      "genre": "Lo-fi",
+      "status": "Pending",
+      "rating": 0,
+      "label_id": "l-pmsbf",
+      "created_at": "2026-12-28T02:15:00Z"
+    },
+    {
+      "id": "d09",
+      "artist_name": "Kross",
+      "track_title": "Midnight Drive",
+      "genre": "Phonk",
+      "status": "Pending",
+      "rating": 0,
+      "label_id": "l-cyntron",
+      "created_at": "2026-12-27T06:00:00Z"
+    },
+    {
+      "id": "d10",
+      "artist_name": "Inkwell",
+      "track_title": "Slow Burn",
+      "genre": "Neo Soul",
+      "status": "Pending",
+      "rating": 0,
+      "label_id": "l-bs",
+      "created_at": "2026-12-25T12:00:00Z"
+    },
+    {
+      "id": "d11",
+      "artist_name": "Bram Velvet",
+      "track_title": "Slow Motion",
+      "genre": "Disco",
+      "status": "Pending",
+      "rating": 0,
+      "label_id": "l-cyntron",
+      "created_at": "2026-12-10T11:00:00Z"
+    },
+    {
+      "id": "d12",
+      "artist_name": "Cassette Kid",
+      "track_title": "Sunset Tape",
+      "genre": "Funk",
+      "status": "Reviewed",
+      "rating": 3.8,
+      "label_id": "l-bs",
+      "created_at": "2026-12-15T08:30:00Z"
+    },
+    {
+      "id": "d13",
+      "artist_name": "Mira Sol",
+      "track_title": "Golden Hour",
+      "genre": "Pop",
+      "status": "Shortlisted",
+      "rating": 4.5,
+      "label_id": "l-cyntron",
+      "created_at": "2026-12-18T20:00:00Z"
+    },
+    {
+      "id": "d14",
+      "artist_name": "The Static",
+      "track_title": "Blue Room",
+      "genre": "Rock",
+      "status": "Pending",
+      "rating": 0,
+      "label_id": "l-apex",
+      "created_at": "2026-12-19T12:00:00Z"
+    },
+    {
+      "id": "d15",
+      "artist_name": "Juno Park",
+      "track_title": "Paper Planes",
+      "genre": "Electronic",
+      "status": "Signed",
+      "rating": 4.9,
+      "label_id": "l-cyntron",
+      "created_at": "2026-12-05T09:00:00Z"
+    },
+    {
+      "id": "d16",
+      "artist_name": "Vex",
+      "track_title": "No Signal",
+      "genre": "Phonk",
+      "status": "Rejected",
+      "rating": 1.8,
+      "label_id": "l-cyntron",
+      "created_at": "2026-12-08T13:00:00Z"
+    }
+  ]
+}
