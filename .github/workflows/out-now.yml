@@ -40,7 +40,8 @@ jobs:
           TIME_ZONE: America/Denver
           LABEL_NAME: Cyntron Records
           DRY_RUN: ${{ inputs.dry_run }}
-          # Optional: point at another releases source.
+          # Optional: another label's tracker sheet, API endpoint or data file.
+          # SHEET_CSV_URL: https://docs.google.com/spreadsheets/d/<sheet-id>/export?format=csv&gid=0
           # RELEASES_API_URL: https://example.com/api/releases
           # RELEASES_DATA_FILE: src/data.ts
         run: |

@@ -8,6 +8,8 @@ import path from 'node:path';
 import process from 'node:process';
 
 const DEFAULTS = {
+  SHEET_CSV_URL:
+    'https://docs.google.com/spreadsheets/d/1mD71fHxI8VRmIOhBAf8JvJ5y1ceoISTNNSxA_WJ65MU/export?format=csv&gid=0',
   API_BASE: 'https://cyntron-records-github-io.onrender.com',
   DATA_FILE:
     'https://raw.githubusercontent.com/cyntron-records/cyntron-records.github.io/main/src/data.ts',
@@ -16,6 +18,20 @@ const DEFAULTS = {
   SITE_URL: 'https://cyntron-records.github.io/',
   STATE_FILE: 'out-now-state.json',
   CAPTIONS_DIR: 'captions',
+};
+
+// Release tracker sheet columns, matched by header name (not by position).
+// Checklist and A&R columns are ignored.
+const SHEET_COLUMNS = {
+  ticketId: 'Ticket ID',
+  releaseNo: 'Release #',
+  title: 'Track Name',
+  artist: 'Artist Name(s)',
+  label: 'Label',
+  status: 'Status',
+  date: 'Preferred Release Date',
+  artwork: 'Cover Art',
+  genre: 'Genre',
 };
 
 const API_CANDIDATES = ['/api/releases', '/api/public/releases', '/api/v1/releases', '/releases'];
@@ -74,8 +90,8 @@ function usage() {
     '  --date YYYY-MM-DD Treat this as "today" (for tests). Default: today in TIME_ZONE.',
     '  --help            Show this help.',
     '',
-    'Environment: DISCORD_WEBHOOK_URL, TIME_ZONE, LABEL_NAME, RELEASES_API_URL,',
-    '  RELEASES_DATA_FILE, STATE_FILE, CAPTIONS_DIR, SITE_URL.',
+    'Environment: DISCORD_WEBHOOK_URL, TIME_ZONE, LABEL_NAME, SHEET_CSV_URL,',
+    '  RELEASES_API_URL, RELEASES_DATA_FILE, STATE_FILE, CAPTIONS_DIR, SITE_URL.',
   ].join('\n');
 }
 
@@ -282,6 +298,141 @@ function parseReleaseData(text) {
   throw new Error('Could not find a releases list. Expected JSON or a data file with "export const RELEASES = [...]".');
 }
 
+// ---------- Reading the release tracker sheet (CSV) ----------
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  const src = String(text).replace(/^\uFEFF/, '');
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else quoted = false;
+      } else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      row.push(field);
+      field = '';
+      rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  if (field.length || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((cell) => cell.trim() !== ''));
+}
+
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+function ymd(year, month, day) {
+  if (!(year >= 1000 && year <= 9999) || !(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return '';
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return '';
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+// Parses common sheet date formats. Returns YYYY-MM-DD, an ISO timestamp for dateInZone,
+// or '' for blank or junk values like "I don't have one".
+function parseSheetDate(value) {
+  const raw = str(value);
+  if (!raw) return '';
+  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(raw);
+  if (m) return ymd(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(raw);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    // Month first unless the first number can only be a day.
+    return a > 12 ? ymd(Number(m[3]), b, a) : ymd(Number(m[3]), a, b);
+  }
+  m = /^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})$/.exec(raw);
+  if (m) {
+    const month = MONTHS[m[1].slice(0, 3).toLowerCase()];
+    if (month) return ymd(Number(m[3]), month, Number(m[2]));
+  }
+  m = /^(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/.exec(raw);
+  if (m) {
+    const month = MONTHS[m[2].slice(0, 3).toLowerCase()];
+    if (month) return ymd(Number(m[3]), month, Number(m[1]));
+  }
+  if (/^\d{5}$/.test(raw)) {
+    // Google Sheets sometimes exports dates as serial day numbers (day 1 = 1899-12-30).
+    const date = new Date(Date.UTC(1899, 11, 30) + Number(raw) * 86_400_000);
+    return ymd(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+  }
+  if (/^\d{4}-\d{2}-\d{2}[T ]/.test(raw)) return raw; // ISO timestamp: dateInZone converts it.
+  return '';
+}
+
+function splitArtists(value) {
+  return String(value || '')
+    .split(/\s*(?:\/|,|&)\s*/)
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+// Only direct image links work as a Discord thumbnail. Drive and Docs links are pages, not images.
+function directImageUrl(value) {
+  const v = str(value);
+  if (!/^https?:\/\//i.test(v)) return '';
+  try {
+    const url = new URL(v);
+    if (/(^|\.)(drive|docs)\.google\.com$/i.test(url.hostname)) return '';
+    return /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(url.pathname) ? v : '';
+  } catch {
+    return '';
+  }
+}
+
+function sheetReleases(csvText, defaultLabel) {
+  const rows = parseCsv(csvText);
+  if (rows.length < 1) throw new Error('the sheet is empty');
+  const header = rows[0].map((name) => name.trim());
+  const optional = new Set(['ticketId', 'releaseNo']);
+  const index = {};
+  for (const [key, name] of Object.entries(SHEET_COLUMNS)) {
+    index[key] = header.findIndex((h) => h.toLowerCase() === name.toLowerCase());
+    if (index[key] === -1 && !optional.has(key)) throw new Error(`the sheet has no "${name}" column`);
+  }
+
+  const seen = new Map();
+  const releases = [];
+  for (const row of rows.slice(1)) {
+    const cell = (key) => String(row[index[key]] ?? '').trim();
+    const title = cell('title');
+    if (!title) continue;
+    const label = cell('label') || defaultLabel;
+    // Stable id: "sheet-<Ticket ID>" (same as the site's tracker API), else a slug of label and title.
+    const ticket = cell('ticketId') || cell('releaseNo');
+    const base = ticket ? `sheet-${ticket}` : slugify(`${label}-${title}`);
+    const count = (seen.get(base) || 0) + 1;
+    seen.set(base, count);
+    releases.push({
+      id: count === 1 ? base : `${base}-${count}`,
+      title,
+      artist: splitArtists(cell('artist')),
+      label,
+      status: cell('status'),
+      releaseDate: parseSheetDate(cell('date')),
+      artwork: directImageUrl(cell('artwork')),
+      genre: cell('genre'),
+    });
+  }
+  return releases;
+}
+
 // ---------- Loading releases ----------
 
 async function fetchJson(url, timeoutMs) {
@@ -364,8 +515,23 @@ async function loadList(opts, log, what) {
   return list;
 }
 
-async function loadReleases(opts, log) {
+async function loadFromSheet(log, defaultLabel) {
+  const url = env('SHEET_CSV_URL', DEFAULTS.SHEET_CSV_URL);
+  try {
+    const { text } = await readText(url, 'release tracker sheet');
+    const list = sheetReleases(text, defaultLabel);
+    log(`Source: release tracker sheet (${url}) — ${list.length} release row(s).`);
+    return list;
+  } catch (err) {
+    log(`Release tracker sheet could not be used (${err.message}). Trying the Cyntron API, then the site data file.`);
+    return null;
+  }
+}
+
+async function loadReleases(opts, log, defaultLabel) {
   if (opts.fixture) return loadList(opts, log, 'fixture');
+  const fromSheet = await loadFromSheet(log, defaultLabel);
+  if (fromSheet) return fromSheet;
   const fromApi = await loadFromApi(log);
   if (fromApi) return fromApi;
   return loadList(opts, log, 'site data file');
@@ -528,7 +694,7 @@ async function main() {
   log(`${labelName} — OUT NOW poster${opts.dryRun ? ' (dry run)' : ''}`);
   log(`Today: ${today} (${timeZone})`);
 
-  const rawList = await loadReleases(opts, log);
+  const rawList = await loadReleases(opts, log, labelName);
   if (!Array.isArray(rawList) || rawList.length === 0) {
     log('No releases found in the source. Nothing to post.');
     return 0;
