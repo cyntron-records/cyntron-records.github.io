@@ -17,7 +17,8 @@ const buildCaption = (release: any, label: string) => {
   const labelTag = `#${label.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
   const tags = [...new Set([...BASE_HASHTAGS, labelTag])].filter((tag) => tag.length > 1).slice(0, 8);
   const artistLine = release.artist ? `🔥 ${release.artist} on ${label}` : `🔥 New from ${label}`;
-  return [`🎧 OUT NOW: ${release.title}`, artistLine, '▶️ Stream it now — link in bio!', '', tags.join(' ')].join('\n');
+  const tagLine = tags.join(' ');
+  return [`🎧 OUT NOW: ${release.title}`, artistLine, '▶️ Stream it now — link in bio!', '', tagLine].join('\n');
 };
 
 const formatTime = (value?: string) => {
