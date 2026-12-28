@@ -9,6 +9,7 @@ import { SoundLabView } from './components/SoundLabView';
 import { DemoDropView } from './components/DemoDropView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { LabelPlatformView } from './components/LabelPlatformView';
+import { OutNowPanel } from './components/OutNowPanel';
 import { SiteFx } from './components/SiteFx';
 import { api, warmApi } from './api';
 import { isStaff } from './roles';
@@ -53,7 +54,7 @@ export default function App() {
     window.location.hash = tab === 'home' ? '#/' : `#/${tab}`;
   };
 
-  // Remember what opened the sign-in dialog so focus can go back there on close.
+  // Remember what opened the sign-in dialog so focus can go back on close.
   const openAuth = () => {
     const active = document.activeElement;
     authTrigger.current = active instanceof HTMLElement && active !== document.body ? active : null;
@@ -100,6 +101,18 @@ export default function App() {
             <div className="wrap">
               <p className="notice notice--info" style={{ marginTop: 28 }} role="status">
                 <span>Label ops is for label staff. Sign in with a staff account, or ask a Cyntron admin for a role.</span>
+              </p>
+            </div>
+          )}
+          {tab === 'outnow' && isStaff(user) && (
+            <div className="wrap">
+              <OutNowPanel />
+            </div>
+          )}
+          {tab === 'outnow' && !isStaff(user) && (
+            <div className="wrap">
+              <p className="notice notice--info" style={{ marginTop: 28 }} role="status">
+                <span>Out Now is for label staff. Sign in with a staff account, or ask a Cyntron admin for a role.</span>
               </p>
             </div>
           )}
