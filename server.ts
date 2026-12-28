@@ -217,8 +217,8 @@ async function migrate() {
       ['Softmap', 'Founder / producer', 'India'],
       ['D4NTRIX', 'Brazilian phonk', 'Brazil'],
       ['RIPPJXW', 'Brazilian phonk', 'United States'],
-      ['DJ Beomseo', 'DJ / producer', ''],
-      ['DJ Voxa', 'DJ / producer', ''],
+      ['DJ BEOMSEO', 'DJ / producer', 'South Korea'],
+      ['DJ Voxa', 'DJ / producer', 'United States'],
     ];
     for (const [name, genre, country] of roster)
       await pool.query(
@@ -229,7 +229,7 @@ async function migrate() {
     const releases: [string, string, string, string][] = [
       ['PERDIDO NO VAZIO', 'Softmap & D4NTRIX', 'Brazilian phonk', '2026-06-03'],
       ['MONTAGEM DEVAGAR', 'RIPPJXW', 'Brazilian phonk', ''],
-      ['MONTAGEM ORBITA LARANJA', 'DJ Beomseo & DJ Voxa', 'Electronic', ''],
+      ['MONTAGEM ORBITA LARANJA', 'DJ BEOMSEO & DJ Voxa', 'Electronic', ''],
     ];
     for (const [title, artistName, genre, releaseDate] of releases)
       await pool.query(
