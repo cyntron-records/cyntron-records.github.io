@@ -58,6 +58,14 @@ The public site still renders from `src/data.ts`; the platform is the internal o
 
 The release calendar opens on **Tracker**, which reads the Google Sheets tracker (`TRACKER_SHEET_ID`, default the label's release sheet) live instead of copying it. The service account is used when it is configured; without it the sheet's public CSV export is used, so sharing the sheet as view-only is enough. `GET /api/platform/tracker` maps the sheet columns — A Release #, C Ticket ID, G Track Name, H Artist(s), J Demo link, K Status, L Approved By, P Label, R Release date, T Genre — and rows are matched to an imprint by the label name in column P. The view is read-only: edits belong in the sheet. **Desk** is the second view: it holds the locally editable `label_releases` rows for drafts and also lists tracker rows that are not in the Desk yet (read-only, marked as from the sheet). The Tracker view also lists Desk rows that are not in the sheet yet (read-only). Both views, the ticker and the Release/Upcoming/Released counters use the same calendar: a local row replaces a tracker row with the same title and artist, so the totals match.
 
+## OUT NOW poster
+
+The A&R Admin page (`#/admin`) has an **OUT NOW poster** panel. It shows the releases dated today in America/Denver, whether the daily workflow has posted each one to Discord, and a copy button for the Instagram / TikTok caption.
+
+`out-now.mjs` is a standalone Node 20 script with no dependencies. Each day at 15:00 UTC (08:00 Denver time in winter) the `.github/workflows/out-now.yml` workflow runs it: it reads the releases from the Cyntron API if a public releases endpoint exists, otherwise from `src/data.ts`, posts one Discord embed per release dated today, and writes captions to `captions/`. It records posted release ids in `out-now-state.json` and commits that file back so a release is never posted twice.
+
+Setup: add the Discord webhook URL as the repository secret `DISCORD_WEBHOOK_URL` (Settings → Secrets and variables → Actions). You can start a run by hand from the Actions tab with an optional dry run. The state commit also triggers the Pages deploy; add `paths-ignore: [out-now-state.json, 'captions/**']` under `on.push` in `.github/workflows/deploy.yml` if you want to skip that. For other labels, change `LABEL_NAME`, `TIME_ZONE`, and `RELEASES_DATA_FILE` or `RELEASES_API_URL` in the workflow. Run `node out-now.mjs --help` for all options.
+
 ## Set up accounts (one time)
 
 1. **Neon:** create a project, then copy the pooled connection string (Dashboard > Connect). That is `DATABASE_URL`.

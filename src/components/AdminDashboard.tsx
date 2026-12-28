@@ -3,6 +3,7 @@ import { api } from '../api';
 import { AlertCircle, ArrowUpRight, Link2, RefreshCw, Search, Shield, Sparkles } from 'lucide-react';
 import { CountUp } from './CountUp';
 import { Segmented } from './Segmented';
+import { OutNowPanel } from './OutNowPanel';
 
 const STATUSES = ['All', 'Pending', 'Shortlisted', 'Signed', 'Reviewed', 'Rejected'];
 
@@ -228,6 +229,8 @@ export const AdminDashboard: React.FC = () => {
           )}
         </div>
       </div>
+
+      <OutNowPanel />
     </div>
   );
 };
