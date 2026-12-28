@@ -1,0 +1,116 @@
+'use strict';
+
+async function renderAll() {
+  if (state.rendering) return;
+  if (!state.audio || !state.pick) { setStatus('Choose an audio file first.', true); return; }
+  let s;
+  try { s = validateClipInputs(getClipSettings()); } catch (e) { setStatus(e.message, true); return; }
+  const formats = [];
+  if (els.vvert.checked) formats.push('vertical');
+  if (els.vsq.checked) formats.push('square');
+  if (!formats.length) { setStatus('Select at least one format (vertical or square).', true); return; }
+  if (typeof Mp4Muxer === 'undefined' || typeof VideoEncoder === 'undefined') {
+    setStatus('This browser cannot encode MP4 video. Use a recent desktop Chrome, Edge or Safari.', true);
+    return;
+  }
+
+  state.rendering = true;
+  state.cancel = false;
+  els.render.disabled = true;
+  els.cancel.hidden = false;
+  els.out.innerHTML = '';
+  els.pg.style.width = '0%';
+
+  try {
+    await ensureFonts();
+    if (!state.bases.vertical || !state.bases.square) await refreshPreview();
+    const audioCodec = await pickAudioCodec();
+    if (!audioCodec) throw new Error('This browser cannot encode audio (AAC or Opus). Use a recent desktop Chrome, Edge or Safari.');
+
+    const stem = safeStem(state.audio.name);
+    for (let vi = 0; vi < formats.length; vi++) {
+      const fmt = formats[vi];
+      const built = state.bases[fmt] || buildBase(fmt, currentArt(), s.title, s.artist);
+      state.bases[fmt] = built;
+      const videoCodec = await pickVideoCodec(built.width, built.height, s.fps);
+      if (!videoCodec) throw new Error('This browser cannot encode H.264 video. Use a recent desktop Chrome, Edge or Safari.');
+      const baseFraction = vi / formats.length;
+      const span = 1 / formats.length;
+      const result = await renderVariant(fmt, s, videoCodec, audioCodec, p => setProgress(baseFraction + span * p));
+      addResultCard(result, stem);
+      setProgress((vi + 1) / formats.length);
+    }
+    setStatus('Done. Both clips use the same window, audio fade and artwork. Preview and download below.');
+  } catch (e) {
+    if (e && e.message === 'Cancelled.') {
+      setStatus('Render cancelled.');
+    } else {
+      setStatus('Render failed: ' + (e && e.message ? e.message : String(e)), true);
+    }
+  } finally {
+    state.rendering = false;
+    state.cancel = false;
+    els.cancel.hidden = true;
+    els.render.disabled = !state.pick;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Wiring
+
+// ---------------------------------------------------------------------------
+
+let pickTimer = null;
+
+function schedulePick() {
+  clearTimeout(pickTimer);
+  pickTimer = setTimeout(() => { if (state.audio) runPick(); else refreshPreview(); }, 120);
+}
+
+els.file.addEventListener('change', () => {
+  const file = els.file.files && els.file.files[0];
+  if (!file) return;
+  onAudioChosen(file);
+});
+
+els.cover.addEventListener('change', async () => {
+  const file = els.cover.files && els.cover.files[0];
+  if (!file) { state.cover = null; await refreshPreview(); return; }
+  try {
+    state.cover = await loadImageFile(file);
+    state.bases = {};
+    await refreshPreview();
+  } catch (e) {
+    state.cover = null;
+    setStatus(e.message, true);
+    await refreshPreview();
+  }
+});
+
+els.title.addEventListener('input', () => { state.titleTouched = true; state.bases = {}; schedulePick(); });
+
+els.artist.addEventListener('input', () => { state.bases = {}; schedulePick(); });
+
+els.dur.addEventListener('input', () => { state.bases = {}; schedulePick(); });
+
+els.start.addEventListener('input', () => { state.bases = {}; schedulePick(); });
+
+els.fps.addEventListener('change', () => { state.bases = {}; });
+
+els.wave.addEventListener('change', () => { state.bases = {}; refreshPreview(); });
+
+els.vvert.addEventListener('change', () => { state.bases = {}; refreshPreview(); });
+
+els.vsq.addEventListener('change', () => { state.bases = {}; refreshPreview(); });
+
+els.render.addEventListener('click', renderAll);
+
+els.cancel.addEventListener('click', () => { state.cancel = true; });
+
+els.figVert.classList.add('empty');
+
+els.figSq.classList.add('empty');
+setProgress(0);
+
+// Expose a small hook for debugging from the console.
+window.__promoLoop = { state, analyzeBuffer, buildSignals, selectWindow, visualEnvelope, getClipSettings };
