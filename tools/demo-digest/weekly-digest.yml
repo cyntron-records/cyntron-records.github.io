@@ -1,0 +1,46 @@
+# Copy this file to .github/workflows/demo-digest.yml to run the digest every Monday morning.
+# GitHub Actions cron uses UTC. 15:00 UTC is 08:00 in Denver during standard time (Nov-Mar).
+# During daylight saving (Mar-Nov) it runs at 09:00 Denver time. Change to '0 14 * * 1' in summer if you want 08:00.
+name: Monday demo digest
+
+on:
+  schedule:
+    - cron: '0 15 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/demo-digest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the one dependency (pg)
+        run: npm install --no-audit --no-fund
+      - name: Build the digest and email it when SMTP is set
+        run: node run.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          DIGEST_TO: ${{ secrets.DIGEST_TO }}
+      - name: Keep the digest files for 14 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-digest
+          path: tools/demo-digest/out/
+          retention-days: 14
