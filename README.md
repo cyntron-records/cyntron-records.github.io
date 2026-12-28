@@ -13,7 +13,7 @@ Artist photos go in `public/artists/` and are referenced from `data.ts`. The ori
 - **Frontend:** this Vite app on GitHub Pages.
 - **API:** `server.ts` (Express) on Render.
 - **Database:** Neon Postgres. Tables `users` and `demos` are created automatically on first start.
-- **AI:** admins can run a Gemini review on any demo (`POST /api/demos/:id/ai-analyze`). It uses the Interactions API with `thinking_level: medium`.
+- **AI:** admins can run a Gemini review on any demo (`POST /api/demos/:id/ai-analyze`). It uses the Interactions API with `thinking_level: low` and one 20-second attempt per model with no SDK retries; when the main model answers 503/429 it tries `GEMINI_FALLBACK_MODEL` (default `gemini-3.5-flash-lite`) once. Model IDs have no `models/` prefix: `GEMINI_MODEL` defaults to `gemini-3.8-flash`. Timeouts, busy models and setup errors return a clear message instead of hanging.
 
 ## Label management platform
 
@@ -33,11 +33,11 @@ Label staff get a **Label ops** tab (`#/manage`). It has one page per label, eac
 | `adx` | ADX Records | label |
 | `kx` | KX Records | label |
 
-Each label page has five areas: **Release calendar** (Tracker sheet rows or local Desk rows), **Roster**, **Submissions**, **Distribution** and **Team**. Staff controls follow the caller's roles: read-only for A&R on roster and calendar, edit for mods and admins, delete for admins only. The Cyntron Records page is the group view: Cyntron staff see every label there, and only Cyntron admins get the group **Team** tab.
+Each label page has five areas: **Release calendar** (Tracker sheet rows or Desk rows), **Roster**, **Submissions**, **Distribution** and **Team**. Staff controls follow the caller's roles: read-only for A&R on roster and calendar, edit for mods and admins, delete for admins only. In **Submissions**, reviewers can route a demo to a label and set its status (Pending, Reviewed, Shortlisted, Signed, Rejected); label admins can also delete it (`PATCH` / `DELETE /api/demos/:id`; a delete also removes its release form). The A&R Admin page reads the same status and shows the routed label. The Cyntron Records page is the group view: Cyntron staff see every label there, and only Cyntron admins get the group **Team** tab.
 
 ### Roles
 
-An account can hold several roles. Roles live in `user_roles` and are re-read on every request, so a change applies at once.
+An account can hold several roles. Roles live in `user_roles` and are re-read on every request, so a change applies at once. Every account can submit demos as an artist without a stored role row; **Team** lists only roles that were granted on purpose.
 
 - Creator roles (site-wide or per label): **artist**, **cover** (cover artist), **editor** (edits and clips).
 - Staff roles (always on one label): **a&r** (reviews and routes submissions), **mod** (releases, roster and distribution), **admin** (full control of the label, its team and its distro).
@@ -56,7 +56,7 @@ The public site still renders from `src/data.ts`; the platform is the internal o
 
 ### Releases come from the tracker sheet
 
-The release calendar opens on **Tracker**, which reads the Google Sheets tracker (`TRACKER_SHEET_ID`, default the label's release sheet) live instead of copying it. The service account is used when it is configured; without it the sheet's public CSV export is used, so sharing the sheet as view-only is enough. `GET /api/platform/tracker` maps the sheet columns — A Release #, C Ticket ID, G Track Name, H Artist(s), J Demo link, K Status, L Approved By, P Label, R Release date, T Genre — and rows are matched to an imprint by the label name in column P. The view is read-only: edits belong in the sheet. **Desk** is the second view, holding the locally editable `label_releases` rows for drafts.
+The release calendar opens on **Tracker**, which reads the Google Sheets tracker (`TRACKER_SHEET_ID`, default the label's release sheet) live instead of copying it. The service account is used when it is configured; without it the sheet's public CSV export is used, so sharing the sheet as view-only is enough. `GET /api/platform/tracker` maps the sheet columns — A Release #, C Ticket ID, G Track Name, H Artist(s), J Demo link, K Status, L Approved By, P Label, R Release date, T Genre — and rows are matched to an imprint by the label name in column P. The view is read-only: edits belong in the sheet. **Desk** is the second view: it holds the locally editable `label_releases` rows for drafts and also lists tracker rows that are not in the Desk yet (read-only, marked as from the sheet). The Tracker view also lists Desk rows that are not in the sheet yet (read-only). Both views, the ticker and the Release/Upcoming/Released counters use the same calendar: a local row replaces a tracker row with the same title and artist, so the totals match.
 
 ## Set up accounts (one time)
 
@@ -82,6 +82,6 @@ npm run dev              # site on :5173
 
 ## Notes
 
-- Render's free plan sleeps when idle, so the first request after a pause can take about 30 seconds.
+- Render's free plan sleeps when idle, so the first request after a pause can take up to a minute. The site pings `/api/health` when it loads to wake the API, shows a hint if sign-in waits more than 4 seconds, and requests time out after 120 seconds with an error message.
 - Demos are submitted as links (SoundCloud, Drive, Dropbox). Render's disk is wiped on every deploy, so file uploads were removed.
 - Passwords are hashed with bcrypt, sessions are 7-day signed tokens, and login/register are rate limited.
