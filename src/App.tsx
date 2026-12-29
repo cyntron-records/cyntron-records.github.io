@@ -15,6 +15,7 @@ import { DemoDropView } from './components/DemoDropView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { LabelPlatformView } from './components/LabelPlatformView';
 import { OutNowPanel } from './components/OutNowPanel';
+import { SmartLinkOrdersView } from './components/SmartLinkOrdersView';
 import { SiteFx } from './components/SiteFx';
 import { api, warmApi } from './api';
 import { isStaff } from './roles';
@@ -113,6 +114,14 @@ export default function App() {
             <div className="wrap">
               <p className="notice notice--info" style={{ marginTop: 28 }} role="status">
                 <span>Label ops is for label staff. Sign in with a staff account, or ask a Cyntron admin for a role.</span>
+              </p>
+            </div>
+          )}
+          {tab === 'smart-link-orders' && isStaff(user) && <SmartLinkOrdersView />}
+          {tab === 'smart-link-orders' && !isStaff(user) && (
+            <div className="wrap">
+              <p className="notice notice--info" style={{ marginTop: 28 }} role="status">
+                <span>Smart Links Pro requests are for label staff. Sign in with a staff account, or ask a Cyntron admin for a role.</span>
               </p>
             </div>
           )}

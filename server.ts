@@ -337,6 +337,7 @@ async function migrate() {
       updated_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (slug, link_key)
     );
+    ALTER TABLE smart_link_orders ADD COLUMN IF NOT EXISTS confirmed_at timestamptz;
   `);
 }
 
@@ -354,6 +355,14 @@ function smartLinkPlans(): SmartLinkPlan[] {
     .filter((p: any) => p && typeof p.id === 'string' && p.id && typeof p.name === 'string' && p.name && Number.isFinite(p.priceUsd) && p.priceUsd >= 0)
     .map((p: any) => ({ id: p.id, name: p.name, priceUsd: Number(p.priceUsd), period: typeof p.period === 'string' && p.period ? p.period : 'month' }));
 }
+
+// Row shape for the staff Smart Links Pro request list (GET /api/smart-link-orders).
+const smartLinkOrderOut = (r: any) => ({
+  id: r.id, artistName: r.artist_name, email: r.email, link: r.link,
+  planId: r.plan_id, planName: r.plan_name, priceCents: Number(r.price_cents),
+  options: String(r.options || '').split(',').map((v) => v.trim()).filter(Boolean),
+  note: r.note || '', createdAt: r.created_at, confirmedAt: r.confirmed_at || null,
+});
 
 const STATUSES = ['Pending', 'Reviewed', 'Shortlisted', 'Signed', 'Rejected'];
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -1053,6 +1062,28 @@ async function main() {
     const counts: Record<string, number> = {};
     for (const row of rows) counts[row.link_key] = Number(row.clicks);
     res.json({ ok: true, slug, counts });
+  }));
+
+  // Staff list of Smart Links Pro requests (Tools > Label desk > Smart Links Pro). Staff only.
+  // Confirm marks a request as handled so the team can see which ones are still new.
+  app.get('/api/smart-link-orders', requireAuth, requireStaff, wrap(async (_req, res) => {
+    const rows = (await pool.query(
+      `SELECT id, artist_name, email, link, plan_id, plan_name, price_cents, options, note, created_at, confirmed_at
+       FROM smart_link_orders ORDER BY created_at DESC LIMIT 200`)).rows;
+    res.json({ ok: true, orders: rows.map(smartLinkOrderOut) });
+  }));
+
+  app.post('/api/smart-link-orders/:id/confirm', requireAuth, requireStaff, wrap(async (req, res) => {
+    const id = String(req.params.id || '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(404).json({ error: 'Request not found.' });
+    }
+    const row = (await pool.query(
+      `UPDATE smart_link_orders SET confirmed_at = COALESCE(confirmed_at, now()) WHERE id = $1
+       RETURNING id, artist_name, email, link, plan_id, plan_name, price_cents, options, note, created_at, confirmed_at`,
+      [id])).rows[0];
+    if (!row) return res.status(404).json({ error: 'Request not found.' });
+    res.json({ ok: true, order: smartLinkOrderOut(row) });
   }));
 
   app.post('/api/auth/register', authLimiter, wrap(async (req, res) => {

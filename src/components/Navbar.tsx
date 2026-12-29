@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Building2, ChevronDown, ExternalLink, Home, LogOut, Megaphone, Menu, Shield, Upload, User as UserIcon, X,
+  Building2, ChevronDown, ExternalLink, Home, Link2, LogOut, Megaphone, Menu, Shield, Upload, User as UserIcon, X,
 } from 'lucide-react';
 import { isStaff, roleSummary } from '../roles';
 import { activeKeysFor, isNavItemActive, NAV_GROUPS, sectionsForGroup, type NavItem } from '../nav';
@@ -223,6 +223,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           icon: Building2, tab: 'manage', activeKey: 'ops',
         },
         { id: 'account-outnow', label: 'Out Now', hint: 'Daily release poster and captions', icon: Megaphone, tab: 'outnow' },
+        { id: 'account-smart-links-pro', label: 'Smart Links Pro', hint: 'Pro requests from the site', icon: Link2, tab: 'smart-link-orders' },
         { id: 'account-admin', label: 'A&R desk', hint: 'Demo queue and review', icon: Shield, tab: 'admin' },
       ]
     : [
