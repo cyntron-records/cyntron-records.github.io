@@ -11,6 +11,7 @@ import { GoogleGenAI } from '@google/genai';
 import { DISTRIBUTORS, DistributorError, distributorById, pushDistributorRelease, resolveDistributor } from './distributors';
 import { PROMO_BUNDLES } from './src/promoBundles';
 import { COVER_PACKAGES } from './src/coverPackages';
+import { LABEL_SERVICES } from './src/labelServices';
 
 const { DATABASE_URL, JWT_SECRET, GEMINI_API_KEY } = process.env;
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGIN || 'http://localhost:5173').split(',').map(s => s.trim());
@@ -303,6 +304,19 @@ async function migrate() {
       created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS cover_orders_created ON cover_orders (created_at DESC);
+    CREATE TABLE IF NOT EXISTS service_orders (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      artist_name text NOT NULL,
+      email text NOT NULL,
+      service_id text NOT NULL,
+      service_name text NOT NULL,
+      price_cents integer NOT NULL,
+      release_name text NOT NULL,
+      link text NOT NULL DEFAULT '',
+      note text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS service_orders_created ON service_orders (created_at DESC);
     CREATE TABLE IF NOT EXISTS smart_link_orders (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       artist_name text NOT NULL,
@@ -648,6 +662,7 @@ async function main() {
   const applicationLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
   const promoOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
   const coverOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const serviceOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
   const smartLinkOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
   const smartLinkClickLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false });
 
@@ -881,6 +896,69 @@ async function main() {
       }
     } catch (e: any) {
       console.error('Cover order notice email failed:', e?.message || e);
+    }
+
+    res.status(201).json({ ok: true, id: ins.rows[0].id, emailed });
+  }));
+
+  // Public Label Services booking request (#/services). Saves first, then tries a notice email
+  // through the same SMTP settings and recipient as the other forms; missing mail settings never block the save.
+  app.post('/api/service-orders', serviceOrderLimiter, wrap(async (req, res) => {
+    const b = req.body || {};
+    const artistName = str(b.artistName, 120);
+    const email = str(b.email, 200).toLowerCase();
+    const serviceId = str(b.service, 60);
+    const releaseName = str(b.releaseName, 160);
+    const link = str(b.link, 500);
+    const note = str(b.note, 1500);
+    const service = LABEL_SERVICES.find((item) => item.id === serviceId);
+    if (!artistName) return res.status(400).json({ error: 'Enter your artist name.' });
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (!service) return res.status(400).json({ error: 'Choose a service.' });
+    if (!releaseName) return res.status(400).json({ error: 'Enter the release or track name.' });
+    if (link && !isUrl(link)) return res.status(400).json({ error: 'Add a full link that starts with https://.' });
+    if (!note) return res.status(400).json({ error: 'Add a short note about the work you need.' });
+
+    const priceCents = Math.round(service.priceUsd * 100);
+    const ins = await pool.query(
+      `INSERT INTO service_orders
+         (artist_name, email, service_id, service_name, price_cents, release_name, link, note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, created_at`,
+      [artistName, email, service.id, service.name, priceCents, releaseName, link, note]);
+
+    let emailed = false;
+    try {
+      const notifyTo = (process.env.JOIN_NOTIFY_TO || process.env.DIGEST_TO || '').trim();
+      if (notifyTo) {
+        const { sendMail, smtpConfig } = await import('./tools/demo-digest/smtp.mjs');
+        const cfg = smtpConfig({ ...process.env, DIGEST_TO: notifyTo });
+        if (cfg) {
+          const esc = (s: string) => s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+          const lines = [
+            'New label service booking request from the site.',
+            '',
+            `Artist name: ${artistName}`,
+            `Email: ${email}`,
+            `Service: ${service.name} ($${service.priceUsd} ${service.unit})`,
+            `Release or track name: ${releaseName}`,
+            `Link: ${link || '-'}`,
+            '',
+            'Note:',
+            note,
+            '',
+            `Order id: ${ins.rows[0].id}`,
+          ];
+          await sendMail({
+            config: cfg,
+            subject: `New label service request: ${service.name} for ${releaseName} (${artistName})`,
+            text: lines.join('\n'),
+            html: '<pre style="font:14px/1.5 monospace;white-space:pre-wrap">' + esc(lines.join('\n')) + '</pre>',
+          });
+          emailed = true;
+        }
+      }
+    } catch (e: any) {
+      console.error('Service order notice email failed:', e?.message || e);
     }
 
     res.status(201).json({ ok: true, id: ins.rows[0].id, emailed });
