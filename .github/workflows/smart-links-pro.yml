@@ -1,0 +1,28 @@
+name: Smart Links Pro backend patch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/smart-links-pro/server.patch'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Apply the server patch
+        run: git apply --whitespace=nowarn .github/smart-links-pro/server.patch
+      - name: Commit the patched server and remove the helper files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server.ts README.md public/smart-links/index.html
+          git rm -q .github/workflows/smart-links-pro.yml .github/smart-links-pro/server.patch
+          git commit -m "Add Smart Links Pro endpoints to the API [skip ci]"
+          git push
