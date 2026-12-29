@@ -1,5 +1,5 @@
 import {
-  Building2, Clapperboard, Globe2, LayoutGrid, Mail, Megaphone, Music, Palette, Radio, Repeat2, Shield, Truck, Upload, Users, Video,
+  Building2, Clapperboard, Globe2, LayoutGrid, Link2, Mail, Megaphone, Music, Palette, Radio, Repeat2, Shield, Truck, Upload, Users, Video,
   type LucideIcon,
 } from 'lucide-react';
 import { LABELS } from './labelsHub';
@@ -28,18 +28,15 @@ export type NavItem = {
 export type NavGroup = { id: string; label: string; items: NavItem[] };
 export type NavSection = { heading?: string; items: NavItem[] };
 
-/* Tools that live in other projects (smart links generator, cover templates, other pages
-   outside this site). When Softmap gives a public URL, add one line here; it shows under
-   Tools > More tools in both the desktop menu and the phone menu. Do not add a tool before
-   its page is live.
+/* Tools that live in other projects (outside this site). When Softmap gives a public URL,
+   add one line here; it shows under Tools > More tools in both the desktop menu and the phone
+   menu. Do not add a tool before its page is live. Static pages on this site (for example
+   smart-links/ and demo-digest/) go in the Tools group in NAV_GROUPS instead.
 
    Example:
-     { id: 'smart-links', label: 'Smart links generator', hint: 'One link for every music platform', icon: Globe2, href: 'https://example.com', external: true },
+     { id: 'other-tool', label: 'Other tool', hint: 'One short line', icon: Globe2, href: 'https://example.com', external: true },
 */
-export const EXTERNAL_TOOLS: NavItem[] = [
-  { id: 'demo-digest', label: 'Demo Digest', hint: 'Monday demo summary for Softmap', icon: Mail, href: 'demo-digest/', external: true },
-  { id: 'smart-links', label: 'Smart Links', hint: 'One link to every music platform', icon: Globe2, href: 'smart-links/', external: true },
-];
+export const EXTERNAL_TOOLS: NavItem[] = [];
 
 /* One menu entry for each label's distribution page, built from the same label list as the
    Labels hub (`src/labelsHub.ts`), so a label is added or renamed in one place. */
@@ -110,6 +107,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: 'topo', label: 'Topo Video Generator', hint: 'Contour-map videos in the browser', icon: Video, href: 'topo-video-generator.html' },
       { id: 'cover-studio', label: 'Cover Studio', hint: 'Cover art creator', icon: Palette, href: 'cover-studio/' },
       { id: 'promo-loop', label: 'Promo Loop', hint: 'Vertical and square promo clips', icon: Repeat2, href: 'promo-loop.html' },
+      { id: 'smart-links', label: 'Smart Links', hint: 'One link to every music platform', icon: Link2, href: 'smart-links/' },
+      { id: 'demo-digest', label: 'Demo Digest', hint: 'Monday demo summary', icon: Mail, href: 'demo-digest/' },
       {
         id: 'tools-outnow', label: 'Out Now', hint: 'Daily release poster and captions',
         icon: Megaphone, tab: 'outnow', staff: true, divider: 'Label desk',
