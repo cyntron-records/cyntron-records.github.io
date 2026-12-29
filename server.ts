@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import { GoogleGenAI } from '@google/genai';
 import { DISTRIBUTORS, DistributorError, distributorById, pushDistributorRelease, resolveDistributor } from './distributors';
 import { PROMO_BUNDLES } from './src/promoBundles';
+import { COVER_PACKAGES } from './src/coverPackages';
 
 const { DATABASE_URL, JWT_SECRET, GEMINI_API_KEY } = process.env;
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGIN || 'http://localhost:5173').split(',').map(s => s.trim());
@@ -287,6 +288,21 @@ async function migrate() {
       created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS promo_orders_created ON promo_orders (created_at DESC);
+    CREATE TABLE IF NOT EXISTS cover_orders (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      artist_name text NOT NULL,
+      email text NOT NULL,
+      package_id text NOT NULL,
+      package_name text NOT NULL,
+      price_cents integer NOT NULL,
+      track_name text NOT NULL,
+      release_date text NOT NULL,
+      style_notes text NOT NULL,
+      reference_links text NOT NULL,
+      note text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS cover_orders_created ON cover_orders (created_at DESC);
   `);
 }
 
@@ -596,6 +612,7 @@ async function main() {
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
   const applicationLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
   const promoOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const coverOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 
   // Public artist onboarding form (#/join). Saves first, then tries a notice email through the
   // Demo Digest SMTP settings; missing mail settings never block the save.
@@ -747,6 +764,86 @@ async function main() {
       }
     } catch (e: any) {
       console.error('Promo order notice email failed:', e?.message || e);
+    }
+
+    res.status(201).json({ ok: true, id: ins.rows[0].id, emailed });
+  }));
+
+  // Public Cover Studio Premium order request (#/cover-premium). Saves first, then tries a notice
+  // email through the same SMTP settings and recipient as the artist application form.
+  app.post('/api/cover-orders', coverOrderLimiter, wrap(async (req, res) => {
+    const b = req.body || {};
+    const artistName = str(b.artistName, 120);
+    const email = str(b.email, 200).toLowerCase();
+    const packageId = str(b.pack, 40);
+    const trackName = str(b.trackName, 160);
+    const releaseDate = str(b.releaseDate, 10);
+    const styleNotes = str(b.styleNotes, 1200);
+    const note = str(b.note, 1500);
+    const pack = COVER_PACKAGES.find((item) => item.id === packageId);
+    if (!artistName) return res.status(400).json({ error: 'Enter your artist name.' });
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (!pack) return res.status(400).json({ error: 'Choose a package.' });
+    if (!trackName) return res.status(400).json({ error: 'Enter the track name.' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(releaseDate) || Number.isNaN(Date.parse(releaseDate))) {
+      return res.status(400).json({ error: 'Choose a valid release date.' });
+    }
+    if (!styleNotes) return res.status(400).json({ error: 'Add style notes for the cover.' });
+
+    const rawRefs = typeof b.referenceLinks === 'string' ? b.referenceLinks.slice(0, 3000) : '';
+    const links = rawRefs.split(/\r?\n/).map((line: string) => line.trim()).filter(Boolean);
+    if (!links.length) return res.status(400).json({ error: 'Add at least one reference link that starts with https://.' });
+    if (links.some((link: string) => !isUrl(link))) {
+      return res.status(400).json({ error: 'Enter full reference links that start with https://. Put one link on each line.' });
+    }
+    const referenceLinks = links.join('\n').slice(0, 1500);
+
+    const priceCents = Math.round(pack.priceUsd * 100);
+    const ins = await pool.query(
+      `INSERT INTO cover_orders
+         (artist_name, email, package_id, package_name, price_cents, track_name, release_date, style_notes, reference_links, note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, created_at`,
+      [artistName, email, pack.id, pack.name, priceCents, trackName, releaseDate, styleNotes, referenceLinks, note]);
+
+    let emailed = false;
+    try {
+      const notifyTo = (process.env.JOIN_NOTIFY_TO || process.env.DIGEST_TO || '').trim();
+      if (notifyTo) {
+        const { sendMail, smtpConfig } = await import('./tools/demo-digest/smtp.mjs');
+        const cfg = smtpConfig({ ...process.env, DIGEST_TO: notifyTo });
+        if (cfg) {
+          const esc = (s: string) => s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+          const lines = [
+            'New Cover Studio Premium order request from the site.',
+            '',
+            `Artist name: ${artistName}`,
+            `Email: ${email}`,
+            `Package: ${pack.name} ($${pack.priceUsd})`,
+            `Track name: ${trackName}`,
+            `Release date: ${releaseDate}`,
+            '',
+            'Style notes:',
+            styleNotes,
+            '',
+            'Reference links:',
+            ...links,
+            '',
+            'Note:',
+            note || '-',
+            '',
+            `Order id: ${ins.rows[0].id}`,
+          ];
+          await sendMail({
+            config: cfg,
+            subject: `New cover order: ${pack.name} for ${trackName} (${artistName})`,
+            text: lines.join('\n'),
+            html: '<pre style="font:14px/1.5 monospace;white-space:pre-wrap">' + esc(lines.join('\n')) + '</pre>',
+          });
+          emailed = true;
+        }
+      }
+    } catch (e: any) {
+      console.error('Cover order notice email failed:', e?.message || e);
     }
 
     res.status(201).json({ ok: true, id: ins.rows[0].id, emailed });

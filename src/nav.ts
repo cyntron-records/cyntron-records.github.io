@@ -1,5 +1,5 @@
 import {
-  Building2, Clapperboard, Globe2, LayoutGrid, Link2, Mail, Megaphone, Music, Package, Palette, Radio, Repeat2, Shield, Truck, Upload, UserPlus, Users, Video,
+  Building2, Clapperboard, Globe2, LayoutGrid, Link2, Mail, Megaphone, Music, Package, Palette, Radio, Repeat2, Shield, Sparkles, Truck, Upload, UserPlus, Users, Video,
   type LucideIcon,
 } from 'lucide-react';
 import { LABELS } from './labelsHub';
@@ -107,6 +107,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: 'cyntrolvs', label: 'CyntrolVS', hint: 'Visualizer editor for Windows', icon: Clapperboard, href: 'cyntrolvs/' },
       { id: 'topo', label: 'Topo Video Generator', hint: 'Contour-map videos in the browser', icon: Video, href: 'topo-video-generator.html' },
       { id: 'cover-studio', label: 'Cover Studio', hint: 'Cover art creator', icon: Palette, href: 'cover-studio/' },
+      { id: 'cover-studio-premium', label: 'Cover Studio Premium', hint: 'Paid cover art packages', icon: Sparkles, tab: 'cover-premium' },
       { id: 'promo-loop', label: 'Promo Loop', hint: 'Vertical and square promo clips', icon: Repeat2, href: 'promo-loop.html' },
       { id: 'smart-links', label: 'Smart Links', hint: 'One link to every music platform', icon: Link2, href: 'smart-links/' },
       { id: 'promo-bundles', label: 'Promo Bundles', hint: 'Paid release promo packages', icon: Package, tab: 'promo' },
