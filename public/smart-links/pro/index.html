@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en" style="--accent:#ff2d2d;--accent-rgb:255, 45, 45;--accent-ink:#ffffff;--accent-ink-soft:rgba(255,255,255,.82)">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Smart Links Pro — Softmap</title>
+  <meta name="description" content="Smart Links Pro for artists: no Softmap badge, your accent color and logo, Spotify and Apple Music pre-save buttons, and click counts for every link.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22%2308080b%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2221%22%20fill%3D%22%23ff2d2d%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2241%22%20text-anchor%3D%22middle%22%20font-family%3D%22Georgia%2Cserif%22%20font-style%3D%22italic%22%20font-weight%3D%22700%22%20font-size%3D%2228%22%20fill%3D%22%23ffffff%22%3ES%3C%2Ftext%3E%3C%2Fsvg%3E">
+  <link rel="canonical" href="https://cyntron-records.github.io/smart-links/pro/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Softmap Smart Links">
+  <meta property="og:title" content="Smart Links Pro — Softmap">
+  <meta property="og:description" content="Smart Links Pro for artists: no Softmap badge, your accent color and logo, Spotify and Apple Music pre-save buttons, and click counts for every link.">
+  <meta property="og:url" content="https://cyntron-records.github.io/smart-links/pro/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Smart Links Pro — Softmap">
+  <meta name="twitter:description" content="Smart Links Pro for artists: no Softmap badge, your accent color and logo, Spotify and Apple Music pre-save buttons, and click counts for every link.">
+  <style>*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;background:#08080b}
+:root{--ink:#08080b;--ink-2:#101017;--card:#14141c;--card-2:#1b1b26;--line:rgba(255,255,255,.09);--line-strong:rgba(255,255,255,.18);--text:#f5f2ec;--muted:#a5a2b0;--body:#cfccd8;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--serif:Georgia,"Times New Roman",Times,serif}
+body{margin:0;min-height:100vh;font-family:var(--sans);font-size:16px;line-height:1.5;color:var(--text);overflow-wrap:anywhere;background:radial-gradient(900px 560px at 50% -140px,rgba(var(--accent-rgb),.30),transparent 68%),radial-gradient(680px 460px at 112% 16%,rgba(var(--accent-rgb),.10),transparent 70%),radial-gradient(680px 460px at -12% 88%,rgba(var(--accent-rgb),.07),transparent 70%),#08080b;background-repeat:no-repeat;background-attachment:fixed;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+img{display:block;max-width:100%;height:auto}
+a{color:inherit}
+.shell{width:100%;max-width:520px;margin:0 auto;padding:22px 20px calc(40px + env(safe-area-inset-bottom))}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px}
+.brand{display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-size:.8rem;font-weight:800;letter-spacing:.22em;text-transform:uppercase;line-height:1}
+.brand__mark{width:28px;height:28px;border-radius:9px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-family:var(--serif);font-style:italic;font-weight:700;font-size:1.05rem;letter-spacing:0;text-transform:none;box-shadow:0 8px 20px -8px rgba(var(--accent-rgb),.9)}
+.brand__tag{font-family:var(--serif);font-style:italic;color:var(--muted);font-size:.95rem;white-space:nowrap}
+/* release page */
+.release{display:block}
+.art-wrap{position:relative;margin:0 0 26px}
+.art-wrap::before{content:"";position:absolute;left:9%;right:9%;top:14%;bottom:-4%;background:var(--accent);filter:blur(48px);opacity:.32;border-radius:48px;z-index:0}
+.art{position:relative;z-index:1;width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:22px;border:1px solid rgba(255,255,255,.12);background:var(--card);box-shadow:0 30px 70px -24px rgba(0,0,0,.95),0 0 0 1px rgba(0,0,0,.4)}
+.art-chip{position:absolute;z-index:2;left:14px;top:14px;display:inline-flex;align-items:center;gap:8px;max-width:calc(100% - 28px);padding:7px 12px;border-radius:999px;background:rgba(8,8,12,.74);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14);font-size:.7rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;line-height:1.2}
+.art-chip::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.kicker{margin:0 0 8px;font-size:.78rem;font-weight:800;letter-spacing:.2em;text-transform:uppercase;line-height:1.3;color:var(--accent)}
+.title{margin:0 0 10px;font-family:var(--serif);font-style:italic;font-weight:600;font-size:clamp(2.1rem,10vw,2.9rem);line-height:1.03;letter-spacing:-.015em}
+.byline{margin:0 0 14px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-size:.92rem;color:var(--muted)}
+.byline .label-name{font-family:var(--serif);font-style:italic;font-size:1.1rem;color:var(--text)}
+.dot{opacity:.5}
+.blurb{margin:0 0 24px;color:var(--body);font-size:1rem;line-height:1.58;max-width:46ch}
+.links{display:flex;flex-direction:column;gap:10px;margin:0 0 18px}
+.btn{display:flex;align-items:center;gap:14px;min-height:62px;padding:10px 16px 10px 12px;border-radius:16px;background:var(--card);border:1px solid var(--line);color:var(--text);text-decoration:none;transition:transform .15s ease,border-color .15s ease,background .15s ease;-webkit-tap-highlight-color:transparent}
+.btn:active{transform:scale(.985)}
+@media (hover:hover){.btn:hover{border-color:rgba(var(--accent-rgb),.7);background:var(--card-2)}.btn:hover .btn__arrow{color:var(--accent);transform:translate(2px,-2px)}}
+.btn__icon{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:12px;background:rgba(255,255,255,.06);color:var(--text)}
+.btn__icon svg{width:22px;height:22px;display:block}
+.btn__text{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.btn__name{font-weight:700;font-size:1rem;letter-spacing:.01em;line-height:1.25}
+.btn__meta{font-size:.78rem;color:var(--muted);line-height:1.3}
+.btn__arrow{flex:none;font-size:1.05rem;line-height:1;color:var(--muted);transition:transform .15s ease,color .15s ease}
+.btn--primary{background:var(--accent);border-color:transparent;color:var(--accent-ink);box-shadow:0 16px 36px -14px rgba(var(--accent-rgb),.8)}
+.btn--primary .btn__icon{background:rgba(0,0,0,.14);color:var(--accent-ink)}
+.btn--primary .btn__meta{color:var(--accent-ink-soft)}
+.btn--primary .btn__arrow{color:var(--accent-ink)}
+.actions{display:flex;justify-content:center;margin:0 0 4px}
+.copy{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 20px;border-radius:999px;background:transparent;border:1px solid var(--line-strong);color:var(--text);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:border-color .15s ease,color .15s ease,background .15s ease}
+.copy svg{width:17px;height:17px;flex:none}
+.copy:active{transform:scale(.97)}
+@media (hover:hover){.copy:hover{border-color:rgba(var(--accent-rgb),.7);background:rgba(var(--accent-rgb),.08)}}
+.copy.is-copied{border-color:var(--accent);color:var(--accent);background:rgba(var(--accent-rgb),.1)}
+.copy.is-failed{border-color:#ff8a3d;color:#ff8a3d}
+.btn:focus-visible,.copy:focus-visible,.card:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.empty{margin:0;padding:18px;border-radius:16px;border:1px dashed var(--line-strong);color:var(--muted);font-size:.92rem}
+.foot{margin-top:32px;padding-top:18px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;font-size:.82rem;color:var(--muted)}
+.foot a{text-decoration:none}
+.foot a:hover{color:var(--text)}
+/* index page */
+.hero{margin:4px 0 22px}
+.hero h1{margin:0 0 12px;font-family:var(--serif);font-weight:600;font-size:clamp(2.1rem,9.5vw,2.95rem);line-height:1.05;letter-spacing:-.015em}
+.hero h1 em{font-style:italic;color:var(--accent)}
+.hero p{margin:0;color:var(--body);max-width:46ch;line-height:1.55}
+.label-strip{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 28px;padding:0;list-style:none}
+.label-chip{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;background:rgba(255,255,255,.045);border:1px solid var(--line);font-size:.74rem;font-weight:600;color:#d6d3de;white-space:nowrap;line-height:1.2}
+.label-chip::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:rgb(var(--chip-rgb));box-shadow:0 0 8px rgba(var(--chip-rgb),.8)}
+.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 12px}
+.section-head h2{margin:0;font-size:.76rem;font-weight:800;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.section-head span{font-family:var(--serif);font-style:italic;color:var(--muted);font-size:.9rem;white-space:nowrap}
+.cards{display:flex;flex-direction:column;gap:12px}
+.card{display:flex;align-items:center;gap:14px;padding:10px;border-radius:18px;background:var(--card);border:1px solid var(--line);text-decoration:none;-webkit-tap-highlight-color:transparent;transition:transform .15s ease,border-color .15s ease,background .15s ease}
+.card:active{transform:scale(.985)}
+.card__art{flex:none;width:76px;height:76px;border-radius:12px;object-fit:cover;background:var(--ink-2);border:1px solid rgba(255,255,255,.08)}
+.card__body{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.card__title{font-family:var(--serif);font-style:italic;font-weight:600;font-size:1.32rem;line-height:1.12}
+.card__artist{font-size:.76rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);line-height:1.35}
+.card__meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:.8rem;color:var(--muted);line-height:1.35}
+.card__meta .label-name{color:var(--text);font-weight:700}
+.card__date{white-space:nowrap}
+.card__arrow{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line-strong);font-size:.95rem;line-height:1;transition:background .15s ease,color .15s ease,border-color .15s ease}
+@media (hover:hover){.card:hover{border-color:rgba(var(--accent-rgb),.65);background:var(--card-2)}.card:hover .card__arrow{background:var(--accent);border-color:transparent;color:var(--accent-ink)}}
+/* 404 page */
+.nf{min-height:64vh;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:14px;padding:8px 0 24px}
+.nf__code{margin:0;font-family:var(--serif);font-style:italic;font-weight:600;font-size:clamp(4.2rem,22vw,6.4rem);line-height:.9;color:var(--accent)}
+.nf__title{margin:0;font-family:var(--serif);font-weight:600;font-size:clamp(1.7rem,7.5vw,2.2rem);line-height:1.1}
+.nf__title em{font-style:italic;color:var(--muted)}
+.nf__text{margin:0 0 8px;color:var(--body);max-width:40ch}
+.nf .btn{width:100%}
+/* pro: custom brand, click stats, request page */
+.brand__logo{width:28px;height:28px;border-radius:8px;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.16);background:var(--card)}
+.btn__count{font-size:.72rem;font-weight:700;color:var(--accent);line-height:1.3}
+.btn--primary .btn__count{color:var(--accent-ink-soft)}
+.stats-note{margin:0 0 12px;padding:10px 14px;border-radius:12px;border:1px dashed var(--line-strong);font-size:.8rem;color:var(--muted)}
+.pro-list{display:flex;flex-direction:column;gap:10px;margin:0 0 26px;padding:0;list-style:none}
+.pro-item{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:16px;background:var(--card);border:1px solid var(--line)}
+.pro-item strong{display:block;font-size:.96rem;line-height:1.3;margin-bottom:2px}
+.pro-item span{display:block;font-size:.86rem;color:var(--muted);line-height:1.45}
+.pro-item .pro-item__tick{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:rgba(var(--accent-rgb),.16);color:var(--accent);font-size:.85rem;font-weight:800}
+.plans,.checks{border:0;min-inline-size:0;padding:0;margin:0 0 16px}
+.plans legend,.checks legend{font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);padding:0;margin-bottom:8px}
+.plans{display:flex;flex-direction:column;gap:10px}
+.plan{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;background:var(--card);border:1px solid var(--line);cursor:pointer}
+.plan:has(input:checked){border-color:var(--accent);background:rgba(var(--accent-rgb),.08)}
+.plan input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.plan__body{flex:1;min-width:0}
+.plan__name{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-weight:700;font-size:1rem}
+.plan__price{font-family:var(--serif);font-style:italic;font-weight:600;font-size:1.2rem;color:var(--accent);white-space:nowrap}
+.plan__note{display:block;font-size:.8rem;color:var(--muted);line-height:1.4}
+.plan__tag{font-size:.64rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--accent-ink);background:var(--accent);border-radius:999px;padding:3px 8px;line-height:1.2}
+.field{display:flex;flex-direction:column;gap:6px;margin:0 0 16px}
+.field label{font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.field input[type=text],.field input[type=email],.field textarea{width:100%;min-height:48px;padding:11px 14px;border-radius:12px;border:1px solid var(--line-strong);background:var(--card);color:var(--text);font:inherit;font-size:1rem;line-height:1.4}
+.field textarea{min-height:110px;resize:vertical}
+.field input::placeholder,.field textarea::placeholder{color:#7d7a8a}
+.field input:focus-visible,.field textarea:focus-visible,.plan input:focus-visible,.check input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.field__hint{margin:0;font-size:.8rem;color:var(--muted);line-height:1.4}
+.checks{display:flex;flex-direction:column;gap:8px}
+.check{display:flex;align-items:flex-start;gap:11px;padding:11px 13px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:.9rem;line-height:1.4;cursor:pointer}
+.check input{flex:none;width:19px;height:19px;margin:2px 0 0;accent-color:var(--accent)}
+.check span{display:block;color:var(--muted)}
+.check strong{display:block;color:var(--text);font-size:.92rem}
+.submit{width:100%;min-height:56px;border:0;border-radius:16px;background:var(--accent);color:var(--accent-ink);font:inherit;font-size:1rem;font-weight:800;cursor:pointer;box-shadow:0 16px 36px -14px rgba(var(--accent-rgb),.8)}
+.submit:disabled{opacity:.65;cursor:default}
+.submit:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.form-note{margin:12px 0 0;font-size:.82rem;color:var(--muted);line-height:1.5}
+.form-status{margin:16px 0 0;padding:14px 16px;border-radius:14px;border:1px solid var(--line-strong);background:var(--card);font-size:.92rem;line-height:1.5}
+.form-status.is-ok{border-color:var(--accent)}
+.form-status.is-error{border-color:#ff8a3d}
+.form-status small{display:block;margin-top:6px;font-size:.82rem;color:var(--muted)}
+.pro-foot-link{color:var(--text);border-bottom:1px solid var(--line-strong)}
+@media (hover:hover){.pro-foot-link:hover{border-color:var(--accent);color:var(--accent)}}</style>
+</head>
+<body>
+<main class="shell">
+  <header class="topbar">
+    <a class="brand" href="../" aria-label="Softmap Smart Links home"><span class="brand__mark" aria-hidden="true">S</span>Softmap</a>
+    <span class="brand__tag">Smart Links</span>
+  </header>
+  <section class="hero">
+    <p class="kicker">Smart Links Pro</p>
+    <h1>Your link. <em>Your brand.</em></h1>
+    <p>Free smart links stay free. Pro adds the extras for artists who want a clean page and real numbers.</p>
+  </section>
+  <section aria-labelledby="pro-what">
+    <div class="section-head">
+      <h2 id="pro-what">What Pro adds</h2>
+      <span>All off on Free</span>
+    </div>
+    <ul class="pro-list">
+      <li class="pro-item"><span class="pro-item__tick" aria-hidden="true">✓</span><div><strong>No Softmap badge</strong><span>The Softmap top bar, the label chip on the cover and the Softmap footer credit are removed.</span></div></li>
+      <li class="pro-item"><span class="pro-item__tick" aria-hidden="true">✓</span><div><strong>Accent color and branding</strong><span>Pick a hex accent color, put your logo or brand name at the top, and add a short tagline.</span></div></li>
+      <li class="pro-item"><span class="pro-item__tick" aria-hidden="true">✓</span><div><strong>Spotify and Apple Music pre-save buttons</strong><span>Fans can pre-save on Spotify or Apple Music before release day. The normal platform buttons stay.</span></div></li>
+      <li class="pro-item"><span class="pro-item__tick" aria-hidden="true">✓</span><div><strong>Click counts for every link</strong><span>Each tap is counted. Open your page with #stats at the end to see the counts per link.</span></div></li>
+    </ul>
+  </section>
+  <section aria-labelledby="pro-form-heading">
+    <div class="section-head">
+      <h2 id="pro-form-heading">Request Pro</h2>
+      <span>No card payment here</span>
+    </div>
+    <form id="pro-form" method="post" action="https://cyntron-records-github-io.onrender.com/api/smart-link-orders">
+      <div class="field">
+        <label for="f-artist">Artist name</label>
+        <input id="f-artist" name="artistName" type="text" maxlength="120" required autocomplete="organization">
+      </div>
+      <div class="field">
+        <label for="f-email">Email</label>
+        <input id="f-email" name="email" type="email" maxlength="200" required autocomplete="email">
+      </div>
+      <div class="field">
+        <label for="f-link">Link you want</label>
+        <input id="f-link" name="link" type="text" maxlength="500" required placeholder="https://open.spotify.com/track/... or my-new-single">
+        <p class="field__hint">Paste your release link, or the short link name you want.</p>
+      </div>
+      <fieldset class="plans">
+        <legend>Plan</legend>
+      <label class="plan">
+        <input type="radio" name="plan" value="monthly" required>
+        <span class="plan__body">
+          <span class="plan__name">Monthly</span>
+          <span class="plan__note">Billed each month. Stop any time.</span>
+        </span>
+        <span class="plan__price">$6 / month</span>
+      </label>
+      <label class="plan">
+        <input type="radio" name="plan" value="yearly" checked required>
+        <span class="plan__body">
+          <span class="plan__name">Yearly <span class="plan__tag">Best value</span></span>
+          <span class="plan__note">Billed once a year. Save $42 a year.</span>
+        </span>
+        <span class="plan__price">$30 / year</span>
+      </label>
+      </fieldset>
+      <fieldset class="checks">
+        <legend>Pro options</legend>
+        <label class="check"><input type="checkbox" name="option" value="hideBadge"><span><strong>No Softmap badge</strong>No Softmap badge or label mark on the page.</span></label>
+        <label class="check"><input type="checkbox" name="option" value="branding"><span><strong>Accent color and branding</strong>Your own accent color, logo, brand name and tagline.</span></label>
+        <label class="check"><input type="checkbox" name="option" value="preSave"><span><strong>Spotify and Apple Music pre-save buttons</strong>Two pre-save buttons next to your normal listen links.</span></label>
+        <label class="check"><input type="checkbox" name="option" value="clickCounts"><span><strong>Click counts for every link</strong>See how many taps each button gets.</span></label>
+      </fieldset>
+      <div class="field">
+        <label for="f-note">Note (optional)</label>
+        <textarea id="f-note" name="note" maxlength="1500" placeholder="Anything else we should know?"></textarea>
+      </div>
+      <button class="submit" id="pro-submit" type="submit">Send Pro request</button>
+      <p class="form-note">This is a request, not a payment. Softmap reads it and emails you to confirm the plan and price. Nothing is charged here.</p>
+      <p class="form-status" id="pro-status" role="status" aria-live="polite" hidden></p>
+    </form>
+  </section>
+  <footer class="foot">
+    <a href="../">← All releases</a>
+    <span>© 2026 Softmap</span>
+  </footer>
+</main>
+<script>
+(function () {
+  var API = "https://cyntron-records-github-io.onrender.com";
+  var form = document.getElementById('pro-form');
+  if (!form) return;
+  var status = document.getElementById('pro-status');
+  var submit = document.getElementById('pro-submit');
+  try { fetch(API + '/api/health', { cache: 'no-store' }).catch(function () {}); } catch (err) {}
+  function show(kind, text, small) {
+    status.className = 'form-status ' + kind;
+    status.textContent = text;
+    if (small) {
+      var extra = document.createElement('small');
+      extra.textContent = small;
+      status.appendChild(extra);
+    }
+    status.hidden = false;
+  }
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (!API) {
+      show('is-error', 'Pro requests are not connected yet. Try again soon.');
+      return;
+    }
+    var plan = form.querySelector('input[name="plan"]:checked');
+    var data = {
+      artistName: form.artistName.value.trim(),
+      email: form.email.value.trim(),
+      link: form.link.value.trim(),
+      plan: plan ? plan.value : '',
+      options: Array.prototype.map.call(form.querySelectorAll('input[name="option"]:checked'), function (el) { return el.value; }),
+      note: form.note.value.trim()
+    };
+    if (!data.artistName || !data.email || !data.link || !data.plan) {
+      show('is-error', 'Fill in your artist name, email, link and plan.');
+      return;
+    }
+    status.hidden = true;
+    submit.disabled = true;
+    submit.textContent = 'Sending…';
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 120000);
+    fetch(API + '/api/smart-link-orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+      signal: controller.signal
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) { return { ok: res.ok, body: body }; });
+    }).then(function (result) {
+      if (!result.ok) throw new Error(result.body.error || 'The request did not go through. Check the fields and try again.');
+      var saved = result.body.plan || {};
+      var planText = saved.name ? ' Plan: ' + saved.name + ' ($' + saved.priceUsd + ' per ' + saved.period + ').' : '';
+      var quiet = result.body.emailed === false
+        ? 'Email notice is off right now. Your request is saved and Softmap will see it in the desk.'
+        : 'Softmap got a notice by email.';
+      show('is-ok', 'Request saved. We will email ' + data.email + ' to confirm.' + planText, quiet);
+      form.reset();
+    }).catch(function (err) {
+      var msg = err && err.name === 'AbortError'
+        ? 'The server is taking too long to answer. Wait a moment and try again.'
+        : (err && err.message ? err.message : 'Cannot reach the server. Check your connection and try again.');
+      show('is-error', msg);
+    }).then(function () {
+      clearTimeout(timer);
+      submit.disabled = false;
+      submit.textContent = 'Send Pro request';
+    });
+  });
+})();
+</script>
+</body>
+</html>
