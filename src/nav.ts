@@ -1,5 +1,5 @@
 import {
-  Building2, Clapperboard, Globe2, LayoutGrid, Megaphone, Music, Palette, Radio, Repeat2, Shield, Truck, Upload, Users, Video,
+  Building2, Clapperboard, Globe2, LayoutGrid, Mail, Megaphone, Music, Palette, Radio, Repeat2, Shield, Truck, Upload, Users, Video,
   type LucideIcon,
 } from 'lucide-react';
 import { LABELS } from './labelsHub';
@@ -37,6 +37,7 @@ export type NavSection = { heading?: string; items: NavItem[] };
      { id: 'smart-links', label: 'Smart links generator', hint: 'One link for every music platform', icon: Globe2, href: 'https://example.com', external: true },
 */
 export const EXTERNAL_TOOLS: NavItem[] = [
+  { id: 'demo-digest', label: 'Demo Digest', hint: 'Monday demo summary for Softmap', icon: Mail, href: 'demo-digest/', external: true },
   { id: 'smart-links', label: 'Smart Links', hint: 'One link to every music platform', icon: Globe2, href: 'smart-links/', external: true },
 ];
 
