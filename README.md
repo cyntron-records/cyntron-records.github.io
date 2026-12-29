@@ -14,6 +14,10 @@ The top nav (desktop dropdowns and the phone menu) is driven by one list in `src
 
 The **Labels hub** is part of the site at `#/labels`, with the site nav and footer. `/labels/` and the older `/labels-hub/` path open it through small redirect pages in `public/labels/` and `public/labels-hub/`. Label cards and links live in `src/labelsHub.ts`. Each card's **Distribution** link goes to that label's distribution page (`#/manage/<slug>/distribution`). The old `labels-hub/` folder at the repo root is kept for reference only; it is not the live page.
 
+## Artist onboarding
+
+The **Join a label** page is at `#/join` (Labels menu). It is public: no account is needed. It posts to `POST /api/artist-applications`, which stores the application in the `artist_applications` table (created by `migrate()` on server start). If mail is set, the API also sends a notice to `JOIN_NOTIFY_TO` (or `DIGEST_TO`) through the same `SMTP_*` settings as the Demo Digest. If those settings are missing or the send fails, the application still saves and the page says so quietly.
+
 ## Architecture
 
 - **Frontend:** this Vite app on GitHub Pages.

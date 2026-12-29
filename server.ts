@@ -252,6 +252,25 @@ async function migrate() {
       updated_at timestamptz NOT NULL DEFAULT now()
     );
     INSERT INTO distro_label_settings (label_id) SELECT id FROM labels ON CONFLICT (label_id) DO NOTHING;
+    CREATE TABLE IF NOT EXISTS artist_applications (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      artist_name text NOT NULL,
+      real_name text NOT NULL,
+      email text NOT NULL,
+      country text NOT NULL DEFAULT '',
+      genre text NOT NULL DEFAULT '',
+      label_id uuid REFERENCES labels(id) ON DELETE SET NULL,
+      label_name text NOT NULL DEFAULT '',
+      label_slug text NOT NULL DEFAULT '',
+      spotify text NOT NULL DEFAULT '',
+      youtube text NOT NULL DEFAULT '',
+      instagram text NOT NULL DEFAULT '',
+      tiktok text NOT NULL DEFAULT '',
+      bio text NOT NULL DEFAULT '',
+      status text NOT NULL DEFAULT 'new',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS artist_applications_created ON artist_applications (created_at DESC);
   `);
 }
 
@@ -559,6 +578,92 @@ async function main() {
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+  const applicationLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+
+  // Public artist onboarding form (#/join). Saves first, then tries a notice email through the
+  // Demo Digest SMTP settings; missing mail settings never block the save.
+  app.post('/api/artist-applications', applicationLimiter, wrap(async (req, res) => {
+    const b = req.body || {};
+    const artistName = str(b.artistName, 120);
+    const realName = str(b.realName, 120);
+    const email = str(b.email, 200).toLowerCase();
+    const country = str(b.country, 80);
+    const genre = str(b.genre, 80);
+    const labelName = str(b.label, 80);
+    const bio = str(b.bio, 1200);
+    if (!artistName) return res.status(400).json({ error: 'Enter your artist name.' });
+    if (!realName) return res.status(400).json({ error: 'Enter your real name.' });
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (!country) return res.status(400).json({ error: 'Enter your country.' });
+    if (!genre) return res.status(400).json({ error: 'Enter your main genre.' });
+    if (!labelName) return res.status(400).json({ error: 'Choose the label you want to join.' });
+    if (!bio) return res.status(400).json({ error: 'Write a short bio.' });
+    if (b.agree !== true) return res.status(400).json({ error: 'Agree to the label terms to send your application.' });
+
+    const linkFields: [string, string][] = [['spotify', 'Spotify'], ['youtube', 'YouTube'], ['instagram', 'Instagram'], ['tiktok', 'TikTok']];
+    const links: Record<string, string> = {};
+    for (const [key, name] of linkFields) {
+      const value = str(b[key], 500);
+      if (!value) { links[key] = ''; continue; }
+      if (!isUrl(value)) return res.status(400).json({ error: `Enter a full ${name} link that starts with https://.` });
+      links[key] = value;
+    }
+    if (!linkFields.some(([key]) => links[key])) {
+      return res.status(400).json({ error: 'Add at least one link to your music (Spotify, YouTube, Instagram or TikTok).' });
+    }
+
+    const label = (await pool.query('SELECT id, slug, name FROM labels WHERE lower(name) = lower($1)', [labelName])).rows[0];
+    if (!label) return res.status(400).json({ error: 'Choose a label from the list.' });
+
+    const ins = await pool.query(
+      `INSERT INTO artist_applications
+         (artist_name, real_name, email, country, genre, label_id, label_name, label_slug, spotify, youtube, instagram, tiktok, bio)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, created_at`,
+      [artistName, realName, email, country, genre, label.id, label.name, label.slug,
+       links.spotify, links.youtube, links.instagram, links.tiktok, bio]);
+
+    let emailed = false;
+    try {
+      const notifyTo = (process.env.JOIN_NOTIFY_TO || process.env.DIGEST_TO || '').trim();
+      if (notifyTo) {
+        const { sendMail, smtpConfig } = await import('./tools/demo-digest/smtp.mjs');
+        const cfg = smtpConfig({ ...process.env, DIGEST_TO: notifyTo });
+        if (cfg) {
+          const esc = (s: string) => s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+          const lines = [
+            'New artist application from the site.',
+            '',
+            `Artist name: ${artistName}`,
+            `Real name: ${realName}`,
+            `Email: ${email}`,
+            `Country: ${country}`,
+            `Main genre: ${genre}`,
+            `Label: ${label.name}`,
+            `Spotify: ${links.spotify || '-'}`,
+            `YouTube: ${links.youtube || '-'}`,
+            `Instagram: ${links.instagram || '-'}`,
+            `TikTok: ${links.tiktok || '-'}`,
+            '',
+            'Bio:',
+            bio,
+            '',
+            `Application id: ${ins.rows[0].id}`,
+          ];
+          await sendMail({
+            config: cfg,
+            subject: `New artist application: ${artistName} for ${label.name}`,
+            text: lines.join('\n'),
+            html: '<pre style="font:14px/1.5 monospace;white-space:pre-wrap">' + esc(lines.join('\n')) + '</pre>',
+          });
+          emailed = true;
+        }
+      }
+    } catch (e: any) {
+      console.error('Artist application notice email failed:', e?.message || e);
+    }
+
+    res.status(201).json({ ok: true, id: ins.rows[0].id, emailed });
+  }));
 
   app.post('/api/auth/register', authLimiter, wrap(async (req, res) => {
     const name = str(req.body.name, 80), email = str(req.body.email, 200).toLowerCase(), password = typeof req.body.password === 'string' ? req.body.password : '';

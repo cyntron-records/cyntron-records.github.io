@@ -1,5 +1,5 @@
 import {
-  Building2, Clapperboard, Globe2, LayoutGrid, Link2, Mail, Megaphone, Music, Palette, Radio, Repeat2, Shield, Truck, Upload, Users, Video,
+  Building2, Clapperboard, Globe2, LayoutGrid, Link2, Mail, Megaphone, Music, Palette, Radio, Repeat2, Shield, Truck, Upload, UserPlus, Users, Video,
   type LucideIcon,
 } from 'lucide-react';
 import { LABELS } from './labelsHub';
@@ -76,6 +76,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Labels',
     items: [
       { id: 'labels-hub', label: 'Labels hub', hint: 'All nine labels and their links', icon: LayoutGrid, tab: 'labels' },
+      { id: 'join', label: 'Join a label', hint: 'Apply to release with a Cyntron label', icon: UserPlus, tab: 'join' },
       {
         id: 'labels-overview', label: 'All labels overview', hint: 'Distribution status for every label',
         icon: Globe2, tab: 'manage/all/distribution', activeKey: 'distribution', staff: true, divider: 'Overview',
