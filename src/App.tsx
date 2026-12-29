@@ -8,6 +8,7 @@ import { ArtistsView } from './components/ArtistsView';
 import { SoundLabView } from './components/SoundLabView';
 import { LabelsHubView } from './components/LabelsHubView';
 import { JoinLabelView } from './components/JoinLabelView';
+import { PromoBundlesView } from './components/PromoBundlesView';
 import { DemoDropView } from './components/DemoDropView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { LabelPlatformView } from './components/LabelPlatformView';
@@ -101,6 +102,7 @@ export default function App() {
           {tab === 'soundlab' && <SoundLabView />}
           {tab === 'labels' && <LabelsHubView />}
           {tab === 'join' && <JoinLabelView />}
+          {tab === 'promo' && <PromoBundlesView />}
           {tab === 'submit' && <DemoDropView user={user} onOpenAuth={openAuth} />}
           {tab === 'manage' && isStaff(user) && <LabelPlatformView slug={sub} section={section} />}
           {tab === 'manage' && !isStaff(user) && (

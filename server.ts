@@ -9,6 +9,7 @@ import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import { GoogleGenAI } from '@google/genai';
 import { DISTRIBUTORS, DistributorError, distributorById, pushDistributorRelease, resolveDistributor } from './distributors';
+import { PROMO_BUNDLES } from './src/promoBundles';
 
 const { DATABASE_URL, JWT_SECRET, GEMINI_API_KEY } = process.env;
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGIN || 'http://localhost:5173').split(',').map(s => s.trim());
@@ -271,6 +272,21 @@ async function migrate() {
       created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS artist_applications_created ON artist_applications (created_at DESC);
+    CREATE TABLE IF NOT EXISTS promo_orders (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      artist_name text NOT NULL,
+      email text NOT NULL,
+      bundle_id text NOT NULL,
+      bundle_name text NOT NULL,
+      price_cents integer NOT NULL,
+      release_name text NOT NULL,
+      release_date text NOT NULL,
+      track_url text NOT NULL,
+      cover_url text NOT NULL,
+      note text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS promo_orders_created ON promo_orders (created_at DESC);
   `);
 }
 
@@ -579,6 +595,7 @@ async function main() {
 
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
   const applicationLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const promoOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 
   // Public artist onboarding form (#/join). Saves first, then tries a notice email through the
   // Demo Digest SMTP settings; missing mail settings never block the save.
@@ -660,6 +677,76 @@ async function main() {
       }
     } catch (e: any) {
       console.error('Artist application notice email failed:', e?.message || e);
+    }
+
+    res.status(201).json({ ok: true, id: ins.rows[0].id, emailed });
+  }));
+
+  // Public promo bundle order request (#/promo). Saves first, then tries a notice email through
+  // the same SMTP settings and recipient as the artist application form; missing mail settings never block the save.
+  app.post('/api/promo-orders', promoOrderLimiter, wrap(async (req, res) => {
+    const b = req.body || {};
+    const artistName = str(b.artistName, 120);
+    const email = str(b.email, 200).toLowerCase();
+    const bundleId = str(b.bundle, 40);
+    const releaseName = str(b.releaseName, 160);
+    const releaseDate = str(b.releaseDate, 10);
+    const trackUrl = str(b.trackUrl, 500);
+    const coverUrl = str(b.coverUrl, 500);
+    const note = str(b.note, 1500);
+    const bundle = PROMO_BUNDLES.find((item) => item.id === bundleId);
+    if (!artistName) return res.status(400).json({ error: 'Enter your artist name.' });
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (!bundle) return res.status(400).json({ error: 'Choose a bundle.' });
+    if (!releaseName) return res.status(400).json({ error: 'Enter the release name.' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(releaseDate) || Number.isNaN(Date.parse(releaseDate))) {
+      return res.status(400).json({ error: 'Choose a valid release date.' });
+    }
+    if (!isUrl(trackUrl)) return res.status(400).json({ error: 'Add a full track link that starts with https://.' });
+    if (!isUrl(coverUrl)) return res.status(400).json({ error: 'Add a full cover art link that starts with https://.' });
+
+    const priceCents = Math.round(bundle.priceUsd * 100);
+    const ins = await pool.query(
+      `INSERT INTO promo_orders
+         (artist_name, email, bundle_id, bundle_name, price_cents, release_name, release_date, track_url, cover_url, note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, created_at`,
+      [artistName, email, bundle.id, bundle.name, priceCents, releaseName, releaseDate, trackUrl, coverUrl, note]);
+
+    let emailed = false;
+    try {
+      const notifyTo = (process.env.JOIN_NOTIFY_TO || process.env.DIGEST_TO || '').trim();
+      if (notifyTo) {
+        const { sendMail, smtpConfig } = await import('./tools/demo-digest/smtp.mjs');
+        const cfg = smtpConfig({ ...process.env, DIGEST_TO: notifyTo });
+        if (cfg) {
+          const esc = (s: string) => s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+          const lines = [
+            'New promo bundle order request from the site.',
+            '',
+            `Artist name: ${artistName}`,
+            `Email: ${email}`,
+            `Bundle: ${bundle.name} ($${bundle.priceUsd})`,
+            `Release name: ${releaseName}`,
+            `Release date: ${releaseDate}`,
+            `Track link: ${trackUrl}`,
+            `Cover art link: ${coverUrl}`,
+            '',
+            'Note:',
+            note || '-',
+            '',
+            `Order id: ${ins.rows[0].id}`,
+          ];
+          await sendMail({
+            config: cfg,
+            subject: `New promo order: ${bundle.name} for ${releaseName} (${artistName})`,
+            text: lines.join('\n'),
+            html: '<pre style="font:14px/1.5 monospace;white-space:pre-wrap">' + esc(lines.join('\n')) + '</pre>',
+          });
+          emailed = true;
+        }
+      }
+    } catch (e: any) {
+      console.error('Promo order notice email failed:', e?.message || e);
     }
 
     res.status(201).json({ ok: true, id: ins.rows[0].id, emailed });

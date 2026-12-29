@@ -1,5 +1,5 @@
 import {
-  Building2, Clapperboard, Globe2, LayoutGrid, Link2, Mail, Megaphone, Music, Palette, Radio, Repeat2, Shield, Truck, Upload, UserPlus, Users, Video,
+  Building2, Clapperboard, Globe2, LayoutGrid, Link2, Mail, Megaphone, Music, Package, Palette, Radio, Repeat2, Shield, Truck, Upload, UserPlus, Users, Video,
   type LucideIcon,
 } from 'lucide-react';
 import { LABELS } from './labelsHub';
@@ -109,6 +109,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: 'cover-studio', label: 'Cover Studio', hint: 'Cover art creator', icon: Palette, href: 'cover-studio/' },
       { id: 'promo-loop', label: 'Promo Loop', hint: 'Vertical and square promo clips', icon: Repeat2, href: 'promo-loop.html' },
       { id: 'smart-links', label: 'Smart Links', hint: 'One link to every music platform', icon: Link2, href: 'smart-links/' },
+      { id: 'promo-bundles', label: 'Promo Bundles', hint: 'Paid release promo packages', icon: Package, tab: 'promo' },
       { id: 'demo-digest', label: 'Demo Digest', hint: 'Monday demo summary', icon: Mail, href: 'demo-digest/' },
       {
         id: 'tools-outnow', label: 'Out Now', hint: 'Daily release poster and captions',
