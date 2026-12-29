@@ -1,0 +1,38 @@
+diff --git a/src/index.css b/src/index.css
+index 320734a..241ead5 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -2080,6 +2080,16 @@ select.input { padding-right: 2.1rem; cursor: pointer; }
+ .ops-row .input:focus { background: var(--field-focus); }
+ .ops-row__ctl { width: 100%; }
+ .ops-row--inbox { grid-template-columns: 40px minmax(0, 1fr) 160px 132px 38px; }
++.ops-row--pro { grid-template-columns: 40px minmax(0, 1fr) 110px 150px; align-items: start; }
++.ops-pro-mark { background: var(--accent-strong); }
++.ops-pro-status { justify-self: start; }
++.ops-pro-status--ok { background: var(--ok-soft); color: var(--ok-ink); }
++.ops-pro-options { margin-top: 8px; }
++.ops-pro-action { justify-self: end; text-align: right; }
++.ops-pro-action .btn { white-space: nowrap; }
++.ops-row__meta a { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 2px; overflow-wrap: anywhere; }
++.ops-row__meta a:hover { color: var(--accent-ink); }
++.ops-row__meta a svg { display: inline; vertical-align: -1px; margin-left: 2px; }
+ .ops-row--sheet { grid-template-columns: 40px minmax(0, 1fr) 110px 160px 38px; }
+ .ops-row--team { grid-template-columns: 40px minmax(0, 1fr) 130px 150px 38px; }
+ .ops-cell {
+@@ -2493,6 +2503,7 @@ select.input { padding-right: 2.1rem; cursor: pointer; }
+   .demo-card__grid { grid-template-columns: 160px 120px; }
+   .demo-card__grid > :last-child { grid-column: 1 / -1; }
+   .ops-row--sheet { grid-template-columns: 40px minmax(0, 1fr) 104px 140px 38px; }
++  .ops-row--pro { grid-template-columns: 40px minmax(0, 1fr) 100px 140px; }
+   .ops-row--team { grid-template-columns: 40px minmax(0, 1fr) 120px 130px 38px; }
+ }
+ 
+@@ -2609,6 +2620,8 @@ select.input { padding-right: 2.1rem; cursor: pointer; }
+   .ops-row--sheet .ops-row__link { grid-column: 3; grid-row: 1; align-self: start; }
+   .ops-row--team { grid-template-columns: 34px minmax(0, 1fr) 34px; }
+   .ops-row--team .chip, .ops-row--team .ops-cell { grid-column: 1 / -1; justify-self: start; }
++  .ops-row--pro { grid-template-columns: 34px minmax(0, 1fr); }
++  .ops-row--pro .ops-pro-status, .ops-row--pro .ops-pro-action { grid-column: 2; justify-self: start; text-align: left; }
+ 
+   /* bigger distro form, rebuilt for narrow screens */
+   .ops-form--distro { padding-bottom: 18px; }
