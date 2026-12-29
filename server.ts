@@ -303,7 +303,42 @@ async function migrate() {
       created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS cover_orders_created ON cover_orders (created_at DESC);
+    CREATE TABLE IF NOT EXISTS smart_link_orders (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      artist_name text NOT NULL,
+      email text NOT NULL,
+      link text NOT NULL,
+      plan_id text NOT NULL,
+      plan_name text NOT NULL,
+      price_cents integer NOT NULL,
+      options text NOT NULL DEFAULT '',
+      note text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS smart_link_orders_created ON smart_link_orders (created_at DESC);
+    CREATE TABLE IF NOT EXISTS smart_link_clicks (
+      slug text NOT NULL,
+      link_key text NOT NULL,
+      clicks integer NOT NULL DEFAULT 0,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (slug, link_key)
+    );
   `);
+}
+
+// Smart Links Pro plans come from the generator's single price list, published as
+// public/smart-links/pro/plans.json. Edit the list in build.mjs (PRO_PLANS) and rebuild.
+type SmartLinkPlan = { id: string; name: string; priceUsd: number; period: string };
+const SMART_LINK_PLANS_FILE = new URL('./public/smart-links/pro/plans.json', import.meta.url);
+const SMART_LINK_OPTIONS = ['hideBadge', 'branding', 'preSave', 'clickCounts'];
+const SMART_LINK_CLICK_KEYS = ['preSave', 'preSaveSpotify', 'preSaveApple', 'spotify', 'appleMusic', 'youtube', 'soundcloud', 'deezer', 'tidal'];
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function smartLinkPlans(): SmartLinkPlan[] {
+  const raw = JSON.parse(fs.readFileSync(SMART_LINK_PLANS_FILE, 'utf8'));
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((p: any) => p && typeof p.id === 'string' && p.id && typeof p.name === 'string' && p.name && Number.isFinite(p.priceUsd) && p.priceUsd >= 0)
+    .map((p: any) => ({ id: p.id, name: p.name, priceUsd: Number(p.priceUsd), period: typeof p.period === 'string' && p.period ? p.period : 'month' }));
 }
 
 const STATUSES = ['Pending', 'Reviewed', 'Shortlisted', 'Signed', 'Rejected'];
@@ -613,6 +648,8 @@ async function main() {
   const applicationLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
   const promoOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
   const coverOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const smartLinkOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const smartLinkClickLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false });
 
   // Public artist onboarding form (#/join). Saves first, then tries a notice email through the
   // Demo Digest SMTP settings; missing mail settings never block the save.
@@ -847,6 +884,97 @@ async function main() {
     }
 
     res.status(201).json({ ok: true, id: ins.rows[0].id, emailed });
+  }));
+
+  // Public Smart Links Pro request form (smart-links/pro/). Saves first, then tries a notice email
+  // through the same SMTP settings and recipient as the other order forms; missing mail settings
+  // never block the save. No card payment: Softmap confirms the plan by email.
+  app.post('/api/smart-link-orders', smartLinkOrderLimiter, wrap(async (req, res) => {
+    const b = req.body || {};
+    const artistName = str(b.artistName, 120);
+    const email = str(b.email, 200).toLowerCase();
+    const link = str(b.link, 500);
+    const planId = str(b.plan, 40);
+    const note = str(b.note, 1500);
+    if (!artistName) return res.status(400).json({ error: 'Enter your artist name.' });
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (!link) return res.status(400).json({ error: 'Add the link you want.' });
+    let plans: SmartLinkPlan[] = [];
+    try { plans = smartLinkPlans(); } catch (e: any) { console.error('Smart Links Pro plans could not be read:', e?.message || e); }
+    if (!plans.length) return res.status(503).json({ error: 'Pro requests are not open yet.' });
+    const plan = plans.find((item) => item.id === planId);
+    if (!plan) return res.status(400).json({ error: 'Choose a plan.' });
+    if (b.options !== undefined && !Array.isArray(b.options)) return res.status(400).json({ error: 'Pro options must be a list.' });
+    const picked = Array.isArray(b.options) ? b.options.filter((v: unknown): v is string => typeof v === 'string' && SMART_LINK_OPTIONS.includes(v)) : [];
+    const options = Array.from(new Set(picked));
+
+    const priceCents = Math.round(plan.priceUsd * 100);
+    const ins = await pool.query(
+      `INSERT INTO smart_link_orders
+         (artist_name, email, link, plan_id, plan_name, price_cents, options, note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, created_at`,
+      [artistName, email, link, plan.id, plan.name, priceCents, options.join(','), note]);
+
+    let emailed = false;
+    try {
+      const notifyTo = (process.env.JOIN_NOTIFY_TO || process.env.DIGEST_TO || '').trim();
+      if (notifyTo) {
+        const { sendMail, smtpConfig } = await import('./tools/demo-digest/smtp.mjs');
+        const cfg = smtpConfig({ ...process.env, DIGEST_TO: notifyTo });
+        if (cfg) {
+          const esc = (s: string) => s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+          const lines = [
+            'New Smart Links Pro request from the site.',
+            '',
+            `Artist name: ${artistName}`,
+            `Email: ${email}`,
+            `Link: ${link}`,
+            `Plan: ${plan.name} ($${plan.priceUsd} per ${plan.period})`,
+            `Pro options: ${options.length ? options.join(', ') : '-'}`,
+            '',
+            'Note:',
+            note || '-',
+            '',
+            `Request id: ${ins.rows[0].id}`,
+          ];
+          await sendMail({
+            config: cfg,
+            subject: `New Smart Links Pro request: ${plan.name} for ${artistName}`,
+            text: lines.join('\n'),
+            html: '<pre style="font:14px/1.5 monospace;white-space:pre-wrap">' + esc(lines.join('\n')) + '</pre>',
+          });
+          emailed = true;
+        }
+      }
+    } catch (e: any) {
+      console.error('Smart Links Pro notice email failed:', e?.message || e);
+    }
+
+    res.status(201).json({ ok: true, id: ins.rows[0].id, emailed, plan });
+  }));
+
+  // Smart Links Pro click counts. One count per tap on a release page button; the page reads the
+  // counts back for the owner view (#stats). Only a slug and a known link key can be sent.
+  app.post('/api/smart-links/clicks', smartLinkClickLimiter, wrap(async (req, res) => {
+    const b = req.body || {};
+    const slug = str(b.slug, 80);
+    const key = str(b.key, 40);
+    if (!SLUG_RE.test(slug)) return res.status(400).json({ error: 'Use a valid release slug.' });
+    if (!SMART_LINK_CLICK_KEYS.includes(key)) return res.status(400).json({ error: 'Unknown link.' });
+    const row = (await pool.query(
+      `INSERT INTO smart_link_clicks (slug, link_key, clicks) VALUES ($1,$2,1)
+       ON CONFLICT (slug, link_key) DO UPDATE SET clicks = smart_link_clicks.clicks + 1, updated_at = now()
+       RETURNING clicks`, [slug, key])).rows[0];
+    res.json({ ok: true, clicks: Number(row.clicks) });
+  }));
+
+  app.get('/api/smart-links/clicks', wrap(async (req, res) => {
+    const slug = str(req.query.slug, 80);
+    if (!SLUG_RE.test(slug)) return res.status(400).json({ error: 'Use a valid release slug.' });
+    const rows = (await pool.query('SELECT link_key, clicks FROM smart_link_clicks WHERE slug = $1', [slug])).rows;
+    const counts: Record<string, number> = {};
+    for (const row of rows) counts[row.link_key] = Number(row.clicks);
+    res.json({ ok: true, slug, counts });
   }));
 
   app.post('/api/auth/register', authLimiter, wrap(async (req, res) => {
