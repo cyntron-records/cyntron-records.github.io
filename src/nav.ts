@@ -36,7 +36,9 @@ export type NavSection = { heading?: string; items: NavItem[] };
    Example:
      { id: 'smart-links', label: 'Smart links generator', hint: 'One link for every music platform', icon: Globe2, href: 'https://example.com', external: true },
 */
-export const EXTERNAL_TOOLS: NavItem[] = [];
+export const EXTERNAL_TOOLS: NavItem[] = [
+  { id: 'smart-links', label: 'Smart Links', hint: 'One link to every music platform', icon: Globe2, href: 'smart-links/', external: true },
+];
 
 /* One menu entry for each label's distribution page, built from the same label list as the
    Labels hub (`src/labelsHub.ts`), so a label is added or renamed in one place. */
