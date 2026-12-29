@@ -3,6 +3,7 @@
     "id": "monthly",
     "name": "Monthly",
     "priceUsd": 6,
+    "currency": "USD",
     "period": "month",
     "blurb": "Billed each month. Stop any time."
   },
@@ -10,6 +11,7 @@
     "id": "yearly",
     "name": "Yearly",
     "priceUsd": 30,
+    "currency": "USD",
     "period": "year",
     "blurb": "Billed once a year.",
     "featured": true
