@@ -3457,3 +3457,56 @@ select.input { padding-right: 2.1rem; cursor: pointer; }
 @media (max-width: 380px) {
   .pb-card__top { flex-direction: column; gap: 8px; }
 }
+
+/* ============================================================
+  Vast upload panel (Label ops > Distribution)
+  ============================================================ */
+
+.vu .vu-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 22px 22px; }
+.vu-head__tools { display: flex; align-items: center; gap: 8px; }
+.vu-how { margin: 0; max-width: none; }
+.vu-jobs { display: flex; flex-direction: column; gap: 12px; }
+.vu-job { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface-2); }
+.vu-job__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; }
+.vu-job__title { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.vu-job__meta { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+.vu-job__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.vu-job__actions .hint { flex: 1 1 220px; }
+.vu-chip { display: inline-flex; align-items: center; min-height: 26px; padding: .2rem .65rem; border-radius: var(--pill); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.vu-chip--ready { background: var(--warn-soft); color: var(--warn); }
+.vu-chip--ok { background: var(--ok-soft); color: var(--ok-ink); }
+.vu-chip--err { background: var(--accent-soft); color: var(--accent-ink); }
+.vu-chip--busy { background: color-mix(in srgb, #4f8ff7 16%, var(--surface)); color: color-mix(in srgb, #4f8ff7 68%, var(--ink)); }
+.vu-msg { margin: 0; font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.vu-msg--err { color: var(--accent-ink); }
+.vu-msg--ok { color: var(--ok-ink); white-space: pre-wrap; }
+.vu-shot-wrap { display: flex; flex-direction: column; gap: 6px; }
+.vu-shot { width: 100%; max-width: 720px; height: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.vu-shot-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--accent-ink); }
+.vu-shot-link svg { width: 13px; height: 13px; }
+.vu-log { font-size: 12px; }
+.vu-log summary { cursor: pointer; font-weight: 550; color: var(--ink-2); }
+.vu-log pre { margin: 8px 0 0; padding: 10px 12px; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-family: var(--mono); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vu-form { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+.vu-note { margin: 0; max-width: none; }
+.vu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 14px; }
+.vu-wide { grid-column: 1 / -1; }
+.vu-form .field { gap: 6px; }
+.vu-form .label { font-size: 12.5px; color: var(--ink-2); }
+.vu-tracks { display: flex; flex-direction: column; gap: 10px; }
+.vu-tracks__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.vu-track { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface-2); }
+.vu-track__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vu-track__no { font-size: 12px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.vu-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.vu-foot .ops-hint { flex: 1 1 280px; margin: 0; max-width: none; }
+.vu-foot .btn { min-height: 44px; padding: .7rem 1.15rem; font-size: 14px; }
+.vu-watcher { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.vu-watcher .hint { flex: 1 1 260px; }
+
+@media (max-width: 720px) {
+  .vu .vu-body { padding: 14px 16px 16px; }
+  .vu-grid { grid-template-columns: minmax(0, 1fr); }
+  .vu-foot .btn { width: 100%; justify-content: center; }
+  .vu-job__actions .btn { flex: 1 1 auto; justify-content: center; }
+}

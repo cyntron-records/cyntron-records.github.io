@@ -5,7 +5,7 @@ import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
-import { randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import { GoogleGenAI } from '@google/genai';
 import { DISTRIBUTORS, DistributorError, distributorById, pushDistributorRelease, resolveDistributor } from './distributors';
@@ -202,6 +202,39 @@ async function migrate() {
       data bytea NOT NULL,
       created_by uuid,
       created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS vast_uploads (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      label text NOT NULL DEFAULT '',
+      release_title text NOT NULL DEFAULT '',
+      genre text NOT NULL DEFAULT '',
+      release_date text NOT NULL DEFAULT '',
+      back_catalog boolean NOT NULL DEFAULT false,
+      extra_details text NOT NULL DEFAULT '',
+      cover_path text NOT NULL DEFAULT '',
+      tracks jsonb NOT NULL DEFAULT '[]'::jsonb,
+      status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','filling','ready','error','submitting','submitted','submit_error')),
+      log text NOT NULL DEFAULT '',
+      error text NOT NULL DEFAULT '',
+      screenshot bytea,
+      submit_requested boolean NOT NULL DEFAULT false,
+      submit_status text NOT NULL DEFAULT '',
+      submit_error text NOT NULL DEFAULT '',
+      submit_screenshot bytea,
+      result text NOT NULL DEFAULT '',
+      claimed_at timestamptz,
+      created_by uuid,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS vast_uploads_status ON vast_uploads (status, created_at);
+    CREATE TABLE IF NOT EXISTS vast_meta (
+      id boolean PRIMARY KEY DEFAULT true CHECK (id),
+      artists jsonb NOT NULL DEFAULT '[]'::jsonb,
+      watcher_token text NOT NULL DEFAULT '',
+      watcher_host text NOT NULL DEFAULT '',
+      watcher_seen timestamptz,
+      updated_at timestamptz NOT NULL DEFAULT now()
     );
   `);
   // Backfill once: every legacy admin runs Cyntron Records. Every account can submit demos as an artist,
@@ -1975,6 +2008,213 @@ async function main() {
       const status = e instanceof DistributorError ? e.status : 502;
       res.status(status).json({ error: e?.message || 'Could not send the release.' });
     }
+  }));
+
+  // ---------- Vast upload bot (Label ops > Distribution) ----------
+  // Staff create jobs in the panel; the watcher on Softmap's PC polls with its token,
+  // runs upload.js (fill only), stores the screenshot, and runs --submit only on request.
+  const watcherRow = async () => (await pool.query('SELECT * FROM vast_meta WHERE id = true')).rows[0] || null;
+  const vastJobCols = 'id,label,release_title,genre,release_date,back_catalog,extra_details,cover_path,tracks,status,log,error,submit_requested,submit_status,submit_error,result,(screenshot IS NOT NULL) AS has_fill_shot,(submit_screenshot IS NOT NULL) AS has_submit_shot,created_at,updated_at';
+  const vastJobOut = (r: any) => ({
+    id: r.id, label: r.label, releaseTitle: r.release_title, genre: r.genre, releaseDate: r.release_date,
+    backCatalog: Boolean(r.back_catalog), extraDetails: r.extra_details, coverPath: r.cover_path,
+    tracks: Array.isArray(r.tracks) ? r.tracks : [],
+    status: r.status, log: r.log || '', error: r.error || '',
+    submitRequested: Boolean(r.submit_requested), submitStatus: r.submit_status || '', submitError: r.submit_error || '',
+    result: r.result || '', hasFillShot: Boolean(r.has_fill_shot), hasSubmitShot: Boolean(r.has_submit_shot),
+    createdAt: r.created_at, updatedAt: r.updated_at,
+  });
+  const watcherTokenOk = (supplied: string, stored: string) => {
+    if (!supplied || !stored) return false;
+    const a = createHash('sha256').update(supplied).digest();
+    const b = createHash('sha256').update(stored).digest();
+    return timingSafeEqual(a, b);
+  };
+  const requireWatcher = async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    try {
+      const row = await watcherRow();
+      const token = String(req.headers['x-vast-token'] || '');
+      if (!row || !row.watcher_token) {
+        return res.status(401).json({ error: 'The watcher is not paired. Open Label ops > Vast upload, press Reset watcher, then start the watcher again.', code: 'not_paired' });
+      }
+      if (!watcherTokenOk(token, row.watcher_token)) {
+        return res.status(401).json({ error: 'Watcher token is not valid. Reset the watcher in Label ops and start it again.', code: 'bad_token' });
+      }
+      next();
+    } catch (e) { next(e); }
+  };
+
+  // The first watcher start pairs itself once; later starts reuse the token saved in watch-config.json.
+  app.post('/api/vast/watcher/register', wrap(async (req, res) => {
+    const host = str(req.body?.host, 120);
+    await pool.query('INSERT INTO vast_meta (id) VALUES (true) ON CONFLICT (id) DO NOTHING');
+    const token = randomBytes(24).toString('hex');
+    const upd = await pool.query(
+      `UPDATE vast_meta SET watcher_token = $1, watcher_host = $2, watcher_seen = now(), updated_at = now()
+       WHERE id = true AND COALESCE(watcher_token, '') = '' RETURNING id`, [token, host]);
+    if (!upd.rows.length) return res.status(409).json({ error: 'A watcher is already paired. Press Reset watcher in Label ops, then start the watcher again.', code: 'paired' });
+    res.json({ token });
+  }));
+
+  app.post('/api/vast/watcher/heartbeat', requireWatcher, wrap(async (req, res) => {
+    const host = str(req.body?.host, 120);
+    const rawArtists = Array.isArray(req.body?.artists) ? req.body.artists : null;
+    if (rawArtists) {
+      const artists = rawArtists.map((a: any) => str(typeof a === 'string' ? a : a?.name, 120)).filter(Boolean).slice(0, 200);
+      await pool.query('UPDATE vast_meta SET artists = $1::jsonb, watcher_host = $2, watcher_seen = now(), updated_at = now() WHERE id = true', [JSON.stringify(artists), host]);
+    } else {
+      await pool.query('UPDATE vast_meta SET watcher_host = $1, watcher_seen = now(), updated_at = now() WHERE id = true', [host]);
+    }
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/vast/watcher/next', requireWatcher, wrap(async (_req, res) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      let row = (await client.query("SELECT * FROM vast_uploads WHERE status = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED")).rows[0];
+      if (row) {
+        const upd = (await client.query("UPDATE vast_uploads SET status = 'filling', log = '', error = '', claimed_at = now(), updated_at = now() WHERE id = $1 RETURNING *", [row.id])).rows[0];
+        await client.query('COMMIT');
+        return res.json({ action: 'fill', job: vastJobOut(upd) });
+      }
+      row = (await client.query("SELECT * FROM vast_uploads WHERE status = 'ready' AND submit_requested = true AND COALESCE(submit_status, '') = '' ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED")).rows[0];
+      if (row) {
+        const upd = (await client.query("UPDATE vast_uploads SET status = 'submitting', submit_status = 'submitting', submit_error = '', updated_at = now() WHERE id = $1 RETURNING *", [row.id])).rows[0];
+        await client.query('COMMIT');
+        return res.json({ action: 'submit', job: vastJobOut(upd) });
+      }
+      await client.query('COMMIT');
+      res.json({ action: null, job: null });
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+  }));
+
+  app.post('/api/vast/watcher/jobs/:id/status', requireWatcher, wrap(async (req, res) => {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Job not found.' });
+    const cur = (await pool.query('SELECT * FROM vast_uploads WHERE id = $1', [req.params.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Job not found.' });
+    const b = req.body || {};
+    const status = String(b.status || '');
+    const logText = str(b.log, 8000);
+    const errorText = str(b.error, 2000);
+    const resultText = str(b.result, 2000);
+    if (cur.status === 'filling' && (status === 'ready' || status === 'error')) {
+      await pool.query('UPDATE vast_uploads SET status = $2, log = $3, error = $4, updated_at = now() WHERE id = $1', [cur.id, status, logText, errorText]);
+      return res.json({ ok: true });
+    }
+    if (cur.status === 'submitting' && (status === 'submitted' || status === 'submit_error')) {
+      const submitStatus = status === 'submitted' ? 'done' : 'failed';
+      await pool.query(
+        'UPDATE vast_uploads SET status = $2, submit_status = $3, submit_error = $4, result = $5, log = $6, updated_at = now() WHERE id = $1',
+        [cur.id, status, submitStatus, status === 'submit_error' ? errorText : '', resultText, logText]);
+      return res.json({ ok: true });
+    }
+    res.status(409).json({ error: 'This job is not waiting for that result.' });
+  }));
+
+  app.post('/api/vast/watcher/jobs/:id/screenshot', requireWatcher, express.raw({ type: () => true, limit: '15mb' }), wrap(async (req, res) => {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Job not found.' });
+    const col = String(req.query.kind || 'fill') === 'submit' ? 'submit_screenshot' : 'screenshot';
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buf || buf.length < 8 || !hasBytes(buf, [0x89, 0x50, 0x4e, 0x47])) return res.status(400).json({ error: 'Send a PNG screenshot.' });
+    const upd = await pool.query(`UPDATE vast_uploads SET ${col} = $2, updated_at = now() WHERE id = $1 RETURNING id`, [req.params.id, buf]);
+    if (!upd.rows.length) return res.status(404).json({ error: 'Job not found.' });
+    res.json({ ok: true });
+  }));
+
+  // Staff-only: jobs, saved Vast artists and watcher state for the Label ops panel.
+  app.get('/api/vast', requireAuth, requireStaff, wrap(async (_req, res) => {
+    const meta = await watcherRow();
+    const jobs = (await pool.query(`SELECT ${vastJobCols} FROM vast_uploads ORDER BY created_at DESC LIMIT 25`)).rows;
+    const seen = meta?.watcher_seen ? new Date(meta.watcher_seen).getTime() : 0;
+    res.json({
+      jobs: jobs.map(vastJobOut),
+      artists: Array.isArray(meta?.artists) ? meta.artists : [],
+      watcher: {
+        paired: Boolean(meta?.watcher_token), host: meta?.watcher_host || '',
+        lastSeen: meta?.watcher_seen || null, online: Boolean(seen && Date.now() - seen < 20000),
+      },
+    });
+  }));
+
+  const vastAbsWin = (p: string) => /^[A-Za-z]:[\/]/.test(p) || p.startsWith('\\');
+  app.post('/api/vast/jobs', requireAuth, requireStaff, wrap(async (req, res) => {
+    const b = req.body || {};
+    const label = str(b.label, 120);
+    const genre = str(b.genre, 80);
+    const releaseDate = str(b.releaseDate, 10);
+    const releaseTitle = str(b.releaseTitle, 200);
+    const extraDetails = str(b.extraDetails, 2000);
+    const coverPath = str(b.coverPath, 400);
+    const backCatalog = Boolean(b.backCatalog);
+    if (!label) return res.status(400).json({ error: 'Enter the label name.' });
+    if (!genre) return res.status(400).json({ error: 'Pick a genre from the list.' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) return res.status(400).json({ error: 'Enter the release date.' });
+    if (!coverPath || !vastAbsWin(coverPath)) return res.status(400).json({ error: 'Enter the full cover path on this PC (for example F:\VastBot\assets\test\VASTBOT-TEST-cover.png).' });
+    if (!/\.(jpe?g|png)$/i.test(coverPath)) return res.status(400).json({ error: 'The cover file must be a JPG or PNG.' });
+    const rawTracks = Array.isArray(b.tracks) ? b.tracks : [];
+    if (rawTracks.length < 1 || rawTracks.length > 20) return res.status(400).json({ error: 'Add 1 to 20 tracks.' });
+    const tracks = [];
+    for (let i = 0; i < rawTracks.length; i++) {
+      const t = rawTracks[i] || {};
+      const n = i + 1;
+      const title = str(t.title, 160);
+      const artist = str(t.artist, 120);
+      const audio = str(t.audio, 400);
+      const producer = str(t.producer, 200);
+      const composer = str(t.composer, 200);
+      const lyricsLanguage = str(t.lyricsLanguage, 60);
+      const explicit = Boolean(t.explicit);
+      if (!title) return res.status(400).json({ error: `Track ${n}: enter the track title.` });
+      if (!artist) return res.status(400).json({ error: `Track ${n}: pick an artist.` });
+      if (!audio || !vastAbsWin(audio)) return res.status(400).json({ error: `Track ${n}: enter the full WAV path on this PC (for example F:\VastBot\assets\test\VASTBOT-TEST-tone.wav).` });
+      if (!/\.wav$/i.test(audio)) return res.status(400).json({ error: `Track ${n}: the audio file must be a .wav file.` });
+      tracks.push({ title, artist, audio, producer, composer, lyricsLanguage, explicit });
+    }
+    if (rawTracks.length > 1 && !releaseTitle) return res.status(400).json({ error: 'Enter the release title when there is more than one track.' });
+    const { rows } = await pool.query(
+      `INSERT INTO vast_uploads (label, release_title, genre, release_date, back_catalog, extra_details, cover_path, tracks, status, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'queued', $9)
+       RETURNING ${vastJobCols}`,
+      [label, releaseTitle, genre, releaseDate, backCatalog, extraDetails, coverPath, JSON.stringify(tracks), req.auth!.id]);
+    res.status(201).json({ job: vastJobOut(rows[0]) });
+  }));
+
+  app.post('/api/vast/jobs/:id/submit', requireAuth, requireStaff, wrap(async (req, res) => {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Job not found.' });
+    const cur = (await pool.query('SELECT * FROM vast_uploads WHERE id = $1', [req.params.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Job not found.' });
+    if (cur.status !== 'ready') {
+      const msg = cur.status === 'submitting' ? 'The bot is already submitting this release.'
+        : cur.status === 'submitted' ? 'This release was already submitted.'
+        : 'The filled form is not ready yet. Wait until the status is Ready.';
+      return res.status(409).json({ error: msg });
+    }
+    const upd = await pool.query(
+      `UPDATE vast_uploads SET submit_requested = true, submit_status = '', submit_error = '', updated_at = now() WHERE id = $1 RETURNING ${vastJobCols}`, [cur.id]);
+    res.json({ job: vastJobOut(upd.rows[0]) });
+  }));
+
+  app.post('/api/vast/watcher/reset', requireAuth, requireStaff, wrap(async (_req, res) => {
+    await pool.query("UPDATE vast_meta SET watcher_token = '', updated_at = now() WHERE id = true");
+    res.json({ ok: true });
+  }));
+
+  // Public by unguessable job id, like /api/uploads/:id, so the panel can show the screenshot in an image tag.
+  app.get('/api/vast/jobs/:id/screenshot', wrap(async (req, res) => {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Screenshot not found.' });
+    const col = String(req.query.kind || 'fill') === 'submit' ? 'submit_screenshot' : 'screenshot';
+    const row = (await pool.query(`SELECT ${col} AS data FROM vast_uploads WHERE id = $1`, [req.params.id])).rows[0];
+    if (!row || !row.data) return res.status(404).json({ error: 'No screenshot yet.' });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.send(row.data);
   }));
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
