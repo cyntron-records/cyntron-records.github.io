@@ -51,7 +51,7 @@ function showPick(signals, pick, duration, durationTrack) {
 }
 
 function escapeHtml(text) {
-  return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return String(text).replace(/[&<>";']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 function runPick() {
@@ -151,16 +151,16 @@ async function audioCodecWorks(codec) {
   }
 }
 
+// Only AAC is accepted. An MP4 with Opus audio is rejected by TikTok and some
+// other players, so the render is blocked when AAC is not available.
 async function pickAudioCodec() {
   if (typeof AudioEncoder === 'undefined') return null;
-  for (const codec of ['mp4a.40.2', 'opus']) {
-    try {
-      const res = await AudioEncoder.isConfigSupported({ codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 });
-      if (!res || !res.supported) continue;
-    } catch (e) { continue; }
-    if (await audioCodecWorks(codec)) return codec;
-  }
-  return null;
+  const codec = 'mp4a.40.2';
+  try {
+    const res = await AudioEncoder.isConfigSupported({ codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 });
+    if (!res || !res.supported) return null;
+  } catch (e) { return null; }
+  return (await audioCodecWorks(codec)) ? codec : null;
 }
 
 async function renderClipAudio(buffer, start, duration) {
