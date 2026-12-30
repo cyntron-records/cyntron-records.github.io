@@ -25,7 +25,10 @@ async function renderAll() {
     await ensureFonts();
     if (!state.bases.vertical || !state.bases.square) await refreshPreview();
     const audioCodec = await pickAudioCodec();
-    if (!audioCodec) throw new Error('This browser cannot encode audio (AAC or Opus). Use a recent desktop Chrome, Edge or Safari.');
+    if (!audioCodec) {
+      setStatus('This browser cannot encode AAC audio. The render is stopped because TikTok and some players reject MP4 files with Opus audio. Use a recent desktop Chrome, Edge or Safari.', true);
+      return;
+    }
 
     const stem = safeStem(state.audio.name);
     for (let vi = 0; vi < formats.length; vi++) {

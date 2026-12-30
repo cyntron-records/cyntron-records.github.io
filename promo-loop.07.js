@@ -7,27 +7,34 @@ async function encodeAudioTrack(muxer, audioCodec, muxName, buffer, start, durat
     output: (chunk, meta) => { try { muxer.addAudioChunk(chunk, meta); } catch (e) { encodeError = e; } },
     error: e => { encodeError = e; },
   });
-  encoder.configure({ codec: audioCodec, sampleRate: clip.sampleRate, numberOfChannels: 2, bitrate: 192000 });
-  const chunkFrames = 2048;
-  for (let offset = 0; offset < clip.length; offset += chunkFrames) {
-    if (state.cancel) throw new Error('Cancelled.');
+  try {
+    encoder.configure({ codec: audioCodec, sampleRate: clip.sampleRate, numberOfChannels: 2, bitrate: 192000 });
+    const chunkFrames = 2048;
+    for (let offset = 0; offset < clip.length; offset += chunkFrames) {
+      if (state.cancel) throw new Error('Cancelled.');
+      if (encodeError) throw encodeError;
+      const n = Math.min(chunkFrames, clip.length - offset);
+      const data = new Float32Array(n * 2);
+      data.set(clip.ch0.subarray(offset, offset + n), 0);
+      data.set(clip.ch1.subarray(offset, offset + n), n);
+      const audioData = new AudioData({
+        format: 'f32-planar', sampleRate: clip.sampleRate, numberOfFrames: n, numberOfChannels: 2,
+        timestamp: Math.round(offset / clip.sampleRate * 1e6), data,
+      });
+      encoder.encode(audioData);
+      audioData.close();
+      while (encoder.encodeQueueSize > 6) await yieldToUi();
+      if (offset % (chunkFrames * 64) === 0) onProgress(offset / clip.length);
+    }
+    await encoder.flush();
+    encoder.close();
     if (encodeError) throw encodeError;
-    const n = Math.min(chunkFrames, clip.length - offset);
-    const data = new Float32Array(n * 2);
-    data.set(clip.ch0.subarray(offset, offset + n), 0);
-    data.set(clip.ch1.subarray(offset, offset + n), n);
-    const audioData = new AudioData({
-      format: 'f32-planar', sampleRate: clip.sampleRate, numberOfFrames: n, numberOfChannels: 2,
-      timestamp: Math.round(offset / clip.sampleRate * 1e6), data,
-    });
-    encoder.encode(audioData);
-    audioData.close();
-    while (encoder.encodeQueueSize > 6) await yieldToUi();
-    if (offset % (chunkFrames * 64) === 0) onProgress(offset / clip.length);
+  } catch (e) {
+    if (e && e.message === 'Cancelled.') throw e;
+    const detail = e && e.message ? ' (' + e.message + ')' : '';
+    throw new Error('AAC audio encoding failed in this browser' + detail +
+      '. No clip was saved. AAC is required because TikTok and some players reject Opus audio. Use a recent desktop Chrome, Edge or Safari.');
   }
-  await encoder.flush();
-  encoder.close();
-  if (encodeError) throw encodeError;
   onProgress(1);
 }
 
@@ -47,7 +54,7 @@ async function renderVariant(fmt, s, videoCodec, audioCodec, onProgress) {
   const muxer = new Mp4Muxer.Muxer({
     target,
     video: { codec: 'avc', width, height },
-    audio: { codec: audioCodec === 'mp4a.40.2' ? 'aac' : 'opus', numberOfChannels: 2, sampleRate: 48000 },
+    audio: { codec: 'aac', numberOfChannels: 2, sampleRate: 48000 },
     fastStart: 'in-memory',
   });
 
