@@ -51,7 +51,7 @@ function showPick(signals, pick, duration, durationTrack) {
 }
 
 function escapeHtml(text) {
-  return String(text).replace(/[&<>";']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 function runPick() {
@@ -120,7 +120,7 @@ async function pickVideoCodec(width, height, fps) {
       const res = await VideoEncoder.isConfigSupported({
         codec, width, height, bitrate: VIDEO_BITRATE, framerate: fps, avc: { format: 'avc' },
       });
-      if (res && res.supported) return codec;
+      if (res && res.supported && await videoCodecWorks(codec, width, height, fps)) return codec;
     } catch (e) { /* try next */ }
   }
   return null;
