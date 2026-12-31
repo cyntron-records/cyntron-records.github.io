@@ -26,7 +26,8 @@ async function renderAll() {
     if (!state.bases.vertical || !state.bases.square) await refreshPreview();
     const audioCodec = await pickAudioCodec();
     if (!audioCodec) {
-      setStatus('This browser cannot encode AAC audio. The render is stopped because TikTok and some players reject MP4 files with Opus audio. Use a recent desktop Chrome, Edge, Firefox or Safari.', true);
+      setStatus('This browser cannot encode AAC audio' + (state.audioError ? ': ' + state.audioError : '') +
+        '. The render is stopped because TikTok and some players reject MP4 files with Opus audio. Use a recent desktop Chrome, Edge, Firefox or Safari.', true);
       return;
     }
 
@@ -36,12 +37,37 @@ async function renderAll() {
       const fmt = formats[vi];
       const built = state.bases[fmt] || buildBase(fmt, currentArt(), s.title, s.artist);
       state.bases[fmt] = built;
-      const video = await pickVideoCodec(built.width, built.height, s.fps);
-      if (!video) throw new Error('This browser cannot encode H.264, VP9 or AV1 video with WebCodecs. No clip was saved. Use a recent desktop Chrome, Edge, Firefox or Safari.');
-      if (video.mux !== 'avc' && !fallbackLabels.includes(video.label)) fallbackLabels.push(video.label);
       const baseFraction = vi / formats.length;
       const span = 1 / formats.length;
-      const result = await renderVariant(fmt, s, video, audioCodec, p => setProgress(baseFraction + span * p));
+      const chooser = videoCodecChooser(built.width, built.height, s.fps);
+      const attempts = [];
+      let result = null;
+      let video = null;
+      while (!result) {
+        video = await chooser.next();
+        if (!video) {
+          state.videoFailures = chooser.failures;
+          if (!attempts.length) {
+            const detail = chooser.failures.filter(f => f.error !== 'not supported')
+              .slice(-6).map(f => f.codec + ' (' + f.hw + '): ' + f.error).join('; ');
+            throw new Error('This browser cannot encode H.264, VP9 or AV1 video at ' + built.width + '\u00d7' + built.height +
+              ' with WebCodecs' + (detail ? ' (' + detail + ')' : '') +
+              '. No clip was saved. Use a recent desktop Chrome, Edge, Firefox or Safari.');
+          }
+          throw new Error('Video encoding failed for every available codec at ' + built.width + '\u00d7' + built.height +
+            ': ' + attempts.join(' | ') + ' No clip was saved. Try another desktop browser, or use the Python promo-loop tool.');
+        }
+        try {
+          result = await renderVariant(fmt, s, video, audioCodec, p => setProgress(baseFraction + span * p));
+        } catch (e) {
+          if (e && e.message === 'Cancelled.') throw e;
+          if (!e || !e.promoVideo) throw e;
+          attempts.push(e.message);
+          console.warn('Promo Loop: ' + e.message + ' Trying the next video encoder.');
+          setStatus('The ' + video.label + ' encoder failed (' + e.message + '). Trying the next video encoder\u2026');
+        }
+      }
+      if (video.mux !== 'avc' && !fallbackLabels.includes(video.label)) fallbackLabels.push(video.label);
       addResultCard(result, stem);
       setProgress((vi + 1) / formats.length);
     }
@@ -122,4 +148,4 @@ els.figSq.classList.add('empty');
 setProgress(0);
 
 // Expose a small hook for debugging from the console.
-window.__promoLoop = { state, analyzeBuffer, buildSignals, selectWindow, visualEnvelope, getClipSettings };
+window.__promoLoop = { state, analyzeBuffer, buildSignals, selectWindow, visualEnvelope, getClipSettings, videoCodecChooser, videoEncoderConfig, renderVariant };
