@@ -26,24 +26,30 @@ async function renderAll() {
     if (!state.bases.vertical || !state.bases.square) await refreshPreview();
     const audioCodec = await pickAudioCodec();
     if (!audioCodec) {
-      setStatus('This browser cannot encode AAC audio. The render is stopped because TikTok and some players reject MP4 files with Opus audio. Use a recent desktop Chrome, Edge or Safari.', true);
+      setStatus('This browser cannot encode AAC audio. The render is stopped because TikTok and some players reject MP4 files with Opus audio. Use a recent desktop Chrome, Edge, Firefox or Safari.', true);
       return;
     }
 
     const stem = safeStem(state.audio.name);
+    const fallbackLabels = [];
     for (let vi = 0; vi < formats.length; vi++) {
       const fmt = formats[vi];
       const built = state.bases[fmt] || buildBase(fmt, currentArt(), s.title, s.artist);
       state.bases[fmt] = built;
-      const videoCodec = await pickVideoCodec(built.width, built.height, s.fps);
-      if (!videoCodec) throw new Error('This browser cannot encode H.264 video. Use a recent desktop Chrome, Edge or Safari.');
+      const video = await pickVideoCodec(built.width, built.height, s.fps);
+      if (!video) throw new Error('This browser cannot encode H.264, VP9 or AV1 video with WebCodecs. No clip was saved. Use a recent desktop Chrome, Edge, Firefox or Safari.');
+      if (video.mux !== 'avc' && !fallbackLabels.includes(video.label)) fallbackLabels.push(video.label);
       const baseFraction = vi / formats.length;
       const span = 1 / formats.length;
-      const result = await renderVariant(fmt, s, videoCodec, audioCodec, p => setProgress(baseFraction + span * p));
+      const result = await renderVariant(fmt, s, video, audioCodec, p => setProgress(baseFraction + span * p));
       addResultCard(result, stem);
       setProgress((vi + 1) / formats.length);
     }
-    setStatus('Done. Both clips use the same window, audio fade and artwork. Preview and download below.');
+    setStatus('Done. The clips use the same window, audio fade and artwork. Preview and download below.' +
+      (fallbackLabels.length
+        ? ' This browser cannot encode H.264 video, so the clips use ' + fallbackLabels.join(' / ') +
+          ' video. Some apps accept H.264 only.'
+        : ''));
   } catch (e) {
     if (e && e.message === 'Cancelled.') {
       setStatus('Render cancelled.');
