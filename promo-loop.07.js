@@ -1,16 +1,27 @@
 'use strict';
 
-function videoFail(e, label) {
-  const detail = e && e.message ? ' (' + e.message + ')' : '';
-  return new Error((label || 'H.264') + ' video encoding failed in this browser' + detail +
-    '. No clip was saved. Use a recent desktop Chrome, Edge, Firefox or Safari.');
+// Full text of an encoder error: the DOMException name plus its message.
+function errorText(e) {
+  if (!e) return 'unknown error';
+  if (typeof e === 'string') return e;
+  const name = e.name && e.name !== 'Error' ? e.name + ': ' : '';
+  const message = e.message ? e.message : String(e);
+  return name + message;
+}
+
+function videoFail(e, label, video, step) {
+  const codec = video ? ' [' + video.codec + (video.hw ? ', ' + video.hw : '') + ']' : '';
+  const err = new Error((label || 'Video') + ' video encoding failed at the ' + (step || 'encode') +
+    ' step in this browser' + codec + ': ' + errorText(e) + '. No clip was saved.');
+  err.promoVideo = true;
+  return err;
 }
 
 // isConfigSupported can report a video codec as supported even when the encoder fails
 // on the first frames, so encode two tiny test frames before choosing the codec.
 async function videoCodecWorks(cfg) {
+  let failed = null;
   try {
-    let failed = null;
     const enc = new VideoEncoder({ output: () => {}, error: e => { failed = e; } });
     enc.configure(cfg);
     const cv = document.createElement('canvas');
@@ -23,16 +34,38 @@ async function videoCodecWorks(cfg) {
     }
     await enc.flush();
     enc.close();
-    return !failed;
-  } catch (e) { return false; }
+    if (failed) return { ok: false, error: errorText(failed) };
+    return { ok: true, error: '' };
+  } catch (e) { return { ok: false, error: errorText(e) }; }
+}
+
+// Resolve when the encoder is ready for more input, with a short timeout so a browser
+// that does not fire dequeue events cannot stall the render.
+function waitForDequeue(encoder, ms) {
+  return new Promise(resolve => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      encoder.removeEventListener('dequeue', done);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, ms || 25);
+    encoder.addEventListener('dequeue', done);
+  });
 }
 
 async function encodeAudioTrack(muxer, audioCodec, muxName, buffer, start, duration, onProgress) {
   const clip = await renderClipAudio(buffer, start, duration);
   let encodeError = null;
+  let encodeStep = 'encode';
   const encoder = new AudioEncoder({
-    output: (chunk, meta) => { try { muxer.addAudioChunk(chunk, meta); } catch (e) { encodeError = e; } },
-    error: e => { encodeError = e; },
+    output: (chunk, meta) => {
+      if (encodeError) return;
+      try { muxer.addAudioChunk(chunk, meta); } catch (e) { encodeError = e; encodeStep = 'MP4 muxer'; }
+    },
+    error: e => { if (!encodeError) { encodeError = e; encodeStep = 'encode'; } },
   });
   try {
     encoder.configure({ codec: audioCodec, sampleRate: clip.sampleRate, numberOfChannels: 2, bitrate: 192000 });
@@ -58,9 +91,10 @@ async function encodeAudioTrack(muxer, audioCodec, muxName, buffer, start, durat
     if (encodeError) throw encodeError;
   } catch (e) {
     if (e && e.message === 'Cancelled.') throw e;
-    const detail = e && e.message ? ' (' + e.message + ')' : '';
-    throw new Error('AAC audio encoding failed in this browser' + detail +
-      '. No clip was saved. AAC is required because TikTok and some players reject Opus audio. Use a recent desktop Chrome, Edge or Safari.');
+    const err = new Error('AAC audio encoding failed in this browser at the ' + (e && e.promoStep ? e.promoStep : 'encode') +
+      ' step: ' + errorText(e) + '. No clip was saved. AAC is required because TikTok and some players reject Opus audio.');
+    err.promoAudio = true;
+    throw err;
   }
   onProgress(1);
 }
@@ -91,9 +125,11 @@ async function renderVariant(fmt, s, video, audioCodec, onProgress) {
   });
 
   let encodeError = null;
+  let encodeStep = 'encode';
   let firstVideoChunk = true;
   const encoder = new VideoEncoder({
     output: (chunk, meta) => {
+      if (encodeError) return;
       try {
         if (firstVideoChunk) {
           firstVideoChunk = false;
@@ -106,16 +142,21 @@ async function renderVariant(fmt, s, video, audioCodec, onProgress) {
           }
         }
         muxer.addVideoChunk(chunk, meta);
-      } catch (e) { encodeError = e; }
+      } catch (e) { encodeError = e; encodeStep = 'MP4 muxer'; }
     },
-    error: e => { encodeError = e; },
+    error: e => { if (!encodeError) { encodeError = e; encodeStep = 'encode'; } },
   });
-  encoder.configure(videoEncoderConfig(video.codec, width, height, fps, video.hw));
+  try {
+    encoder.configure(videoEncoderConfig(video.codec, width, height, fps, video.hw));
+  } catch (e) {
+    throw videoFail(e, video.label, video, 'configure');
+  }
 
+  const hasDequeue = 'ondequeue' in encoder;
   const started = performance.now();
   for (let f = 0; f < total; f++) {
     if (state.cancel) throw new Error('Cancelled.');
-    if (encodeError) throw videoFail(encodeError, video.label);
+    if (encodeError) throw videoFail(encodeError, video.label, video, encodeStep);
     const t = f / fps;
     ctx.drawImage(base, 0, 0);
     if (wave && state.env) {
@@ -127,8 +168,15 @@ async function renderVariant(fmt, s, video, audioCodec, onProgress) {
     });
     encoder.encode(frame, { keyFrame: f % (fps * 2) === 0 });
     frame.close();
-    while (encoder.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 0));
-    if (f % 3 === 0 || f === total - 1) {
+    // Keep only a few frames in flight. On Windows, hardware encoders can fail with
+    // "Encoding error." when many 1080x1920 frames are queued at once.
+    while (encoder.encodeQueueSize > 2) {
+      if (state.cancel) throw new Error('Cancelled.');
+      if (encodeError) throw videoFail(encodeError, video.label, video, encodeStep);
+      if (hasDequeue) await waitForDequeue(encoder, 25);
+      else await new Promise(r => setTimeout(r, 4));
+    }
+    if (f % 2 === 0 || f === total - 1) {
       onProgress(0.15 + 0.85 * ((f + 1) / total));
       const elapsed = (performance.now() - started) / 1000;
       const left = (f + 1) < total ? elapsed / (f + 1) * (total - f - 1) : 0;
@@ -137,9 +185,9 @@ async function renderVariant(fmt, s, video, audioCodec, onProgress) {
       await yieldToUi();
     }
   }
-  try { await encoder.flush(); } catch (e) { throw videoFail(e, video.label); }
+  try { await encoder.flush(); } catch (e) { throw videoFail(e, video.label, video, 'flush'); }
   encoder.close();
-  if (encodeError) throw videoFail(encodeError, video.label);
+  if (encodeError) throw videoFail(encodeError, video.label, video, encodeStep);
   muxer.finalize();
 
   const blob = new Blob([target.buffer], { type: 'video/mp4' });
