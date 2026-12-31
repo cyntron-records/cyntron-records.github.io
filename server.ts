@@ -1760,7 +1760,7 @@ async function main() {
     // If an old auto-added "artist" row exists (no granted_by), turn it into a real grant instead of failing.
     const ins = await pool.query(
       `INSERT INTO user_roles (user_id, role, label_id, granted_by) VALUES ($1,$2,$3,$4)
-       ON CONFLICT DO UPDATE SET granted_by = EXCLUDED.granted_by WHERE user_roles.granted_by IS NULL
+       ON CONFLICT (user_id, role, COALESCE(label_id, '00000000-0000-0000-0000-000000000000'::uuid)) DO UPDATE SET granted_by = EXCLUDED.granted_by WHERE user_roles.granted_by IS NULL
        RETURNING id`, [user.id, role, labelId, auth.id]);
     if (!ins.rows[0]) return res.status(409).json({ error: 'That account already has this role.' });
     res.json({ id: ins.rows[0].id, userId: user.id, name: user.name, email: user.email, role, labelId });
