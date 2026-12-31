@@ -1,5 +1,31 @@
 'use strict';
 
+function videoFail(e) {
+  const detail = e && e.message ? ' (' + e.message + ')' : '';
+  return new Error('H.264 video encoding failed in this browser' + detail +
+    '. No clip was saved. Use a recent desktop Chrome, Edge or Safari.');
+}
+
+// isConfigSupported can report a video codec as supported even when the encoder fails
+// on the first frames, so encode two tiny test frames before choosing the codec.
+async function videoCodecWorks(codec, width, height, fps) {
+  try {
+    let failed = null;
+    const enc = new VideoEncoder({ output: () => {}, error: e => { failed = e; } });
+    enc.configure({ codec, width, height, bitrate: VIDEO_BITRATE, framerate: fps, avc: { format: 'avc' } });
+    const cv = new OffscreenCanvas(width, height);
+    cv.getContext('2d').fillRect(0, 0, width, height);
+    for (let i = 0; i < 2; i++) {
+      const f = new VideoFrame(cv, { timestamp: i * 33333, duration: 33333 });
+      enc.encode(f, { keyFrame: i === 0 });
+      f.close();
+    }
+    await enc.flush();
+    enc.close();
+    return !failed;
+  } catch (e) { return false; }
+}
+
 async function encodeAudioTrack(muxer, audioCodec, muxName, buffer, start, duration, onProgress) {
   const clip = await renderClipAudio(buffer, start, duration);
   let encodeError = null;
@@ -73,7 +99,7 @@ async function renderVariant(fmt, s, videoCodec, audioCodec, onProgress) {
   const started = performance.now();
   for (let f = 0; f < total; f++) {
     if (state.cancel) throw new Error('Cancelled.');
-    if (encodeError) throw encodeError;
+    if (encodeError) throw videoFail(encodeError);
     const t = f / fps;
     ctx.drawImage(base, 0, 0);
     if (wave && state.env) {
@@ -95,9 +121,9 @@ async function renderVariant(fmt, s, videoCodec, audioCodec, onProgress) {
       await yieldToUi();
     }
   }
-  await encoder.flush();
+  try { await encoder.flush(); } catch (e) { throw videoFail(e); }
   encoder.close();
-  if (encodeError) throw encodeError;
+  if (encodeError) throw videoFail(encodeError);
   muxer.finalize();
 
   const blob = new Blob([target.buffer], { type: 'video/mp4' });
