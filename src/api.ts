@@ -41,11 +41,11 @@ export async function api<T = any>(
 }
 
 // Direct file upload: the file bytes go in the request body, not JSON.
-export async function apiUpload<T = any>(file: File, kind: 'art' | 'audio' | 'assets'): Promise<T> {
+export async function apiUpload<T = any>(file: File, kind: 'art' | 'audio' | 'assets', endpoint = '/api/distro/uploads'): Promise<T> {
   const token = localStorage.getItem('cyntron_token');
   let res: Response;
   try {
-    res = await fetch(`${BASE}/api/distro/uploads?kind=${kind}`, {
+    res = await fetch(`${BASE}${endpoint}?kind=${kind}`, {
       method: 'POST',
       headers: {
         'Content-Type': file.type || 'application/octet-stream',

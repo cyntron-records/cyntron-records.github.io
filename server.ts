@@ -212,6 +212,7 @@ async function migrate() {
       back_catalog boolean NOT NULL DEFAULT false,
       extra_details text NOT NULL DEFAULT '',
       cover_path text NOT NULL DEFAULT '',
+      cover_upload uuid,
       tracks jsonb NOT NULL DEFAULT '[]'::jsonb,
       status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','filling','ready','error','submitting','submitted','submit_error')),
       log text NOT NULL DEFAULT '',
@@ -228,6 +229,7 @@ async function migrate() {
       updated_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS vast_uploads_status ON vast_uploads (status, created_at);
+    ALTER TABLE vast_uploads ADD COLUMN IF NOT EXISTS cover_upload uuid;
     CREATE TABLE IF NOT EXISTS vast_meta (
       id boolean PRIMARY KEY DEFAULT true CHECK (id),
       artists jsonb NOT NULL DEFAULT '[]'::jsonb,
@@ -2014,11 +2016,15 @@ async function main() {
   // Staff create jobs in the panel; the watcher on Softmap's PC polls with its token,
   // runs upload.js (fill only), stores the screenshot, and runs --submit only on request.
   const watcherRow = async () => (await pool.query('SELECT * FROM vast_meta WHERE id = true')).rows[0] || null;
-  const vastJobCols = 'id,label,release_title,genre,release_date,back_catalog,extra_details,cover_path,tracks,status,log,error,submit_requested,submit_status,submit_error,result,(screenshot IS NOT NULL) AS has_fill_shot,(submit_screenshot IS NOT NULL) AS has_submit_shot,created_at,updated_at';
+  const vastJobCols = 'id,label,release_title,genre,release_date,back_catalog,extra_details,cover_path,cover_upload,tracks,status,log,error,submit_requested,submit_status,submit_error,result,(screenshot IS NOT NULL) AS has_fill_shot,(submit_screenshot IS NOT NULL) AS has_submit_shot,created_at,updated_at';
   const vastJobOut = (r: any) => ({
     id: r.id, label: r.label, releaseTitle: r.release_title, genre: r.genre, releaseDate: r.release_date,
     backCatalog: Boolean(r.back_catalog), extraDetails: r.extra_details, coverPath: r.cover_path,
-    tracks: Array.isArray(r.tracks) ? r.tracks : [],
+    coverUpload: r.cover_upload || '', coverFile: r.cover_upload ? '/api/uploads/' + r.cover_upload : '',
+    tracks: (Array.isArray(r.tracks) ? r.tracks : []).map((t: any) => ({
+      ...t, audioUpload: (t && t.audioUpload) || '',
+      audioFile: t && t.audioUpload ? '/api/uploads/' + t.audioUpload : '',
+    })),
     status: r.status, log: r.log || '', error: r.error || '',
     submitRequested: Boolean(r.submit_requested), submitStatus: r.submit_status || '', submitError: r.submit_error || '',
     result: r.result || '', hasFillShot: Boolean(r.has_fill_shot), hasSubmitShot: Boolean(r.has_submit_shot),
@@ -2112,6 +2118,12 @@ async function main() {
       await pool.query(
         'UPDATE vast_uploads SET status = $2, submit_status = $3, submit_error = $4, result = $5, log = $6, updated_at = now() WHERE id = $1',
         [cur.id, status, submitStatus, status === 'submit_error' ? errorText : '', resultText, logText]);
+      if (status === 'submitted') {
+        // The WAV and cover stay on the site only until Vast accepts the release.
+        const ids = [cur.cover_upload, ...((Array.isArray(cur.tracks) ? cur.tracks : []).map((t: any) => t && t.audioUpload))]
+          .filter((x: any) => typeof x === 'string' && isUuid(x));
+        if (ids.length) await pool.query('DELETE FROM distro_uploads WHERE id = ANY($1::uuid[])', [ids]);
+      }
       return res.json({ ok: true });
     }
     res.status(409).json({ error: 'This job is not waiting for that result.' });
@@ -2142,6 +2154,30 @@ async function main() {
     });
   }));
 
+  // Staff-only Vast file uploads (cover art and WAV tracks). Stored in distro_uploads until Vast accepts the release.
+  app.post('/api/vast/uploads', requireAuth, requireStaff, express.raw({ type: () => true, limit: '80mb' }), wrap(async (req, res) => {
+    const auth = req.auth!;
+    const requested = String(req.query.kind || '');
+    const rawName = String(req.headers['x-file-name'] || '');
+    let fileName = '';
+    try { fileName = decodeURIComponent(rawName); } catch { fileName = rawName; }
+    fileName = (fileName.split(/[\/]/).pop() || '').replace(/[^\w.\- ()]/g, '_').slice(0, 120);
+    const ext = (fileName.split('.').pop() || '').toLowerCase();
+    const allowed = requested === 'art' ? ['jpg', 'jpeg', 'png'] : requested === 'audio' ? ['wav'] : [];
+    if (!allowed.includes(ext))
+      return res.status(400).json({ error: requested === 'art' ? 'Upload a JPG or PNG cover image.' : 'Upload a WAV audio file.' });
+    const spec = UPLOAD_KINDS[ext];
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buf || !buf.length) return res.status(400).json({ error: 'Choose a file to upload.' });
+    if (buf.length > spec.max) return res.status(413).json({ error: `That file is too big. The limit is ${Math.round(spec.max / (1024 * 1024))} MB.` });
+    if (!bytesMatch(buf, spec.mime)) return res.status(400).json({ error: 'That file does not look like a valid ' + ext.toUpperCase() + ' file.' });
+    const { rows } = await pool.query(
+      'INSERT INTO distro_uploads (kind, filename, mime, size, data, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, filename, mime, size, kind',
+      [spec.kind, fileName || 'file.' + ext, spec.mime, buf.length, buf, auth.id]);
+    const r = rows[0];
+    res.json({ id: r.id, url: `/api/uploads/${r.id}`, name: r.filename, mime: r.mime, size: r.size, kind: r.kind });
+  }));
+
   const vastAbsWin = (p: string) => /^[A-Za-z]:[\/]/.test(p) || p.startsWith('\\');
   app.post('/api/vast/jobs', requireAuth, requireStaff, wrap(async (req, res) => {
     const b = req.body || {};
@@ -2151,14 +2187,31 @@ async function main() {
     const releaseTitle = str(b.releaseTitle, 200);
     const extraDetails = str(b.extraDetails, 2000);
     const coverPath = str(b.coverPath, 400);
+    const coverUpload = str(b.coverUpload, 40);
     const backCatalog = Boolean(b.backCatalog);
     if (!label) return res.status(400).json({ error: 'Enter the label name.' });
     if (!genre) return res.status(400).json({ error: 'Pick a genre from the list.' });
     if (!/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) return res.status(400).json({ error: 'Enter the release date.' });
-    if (!coverPath || !vastAbsWin(coverPath)) return res.status(400).json({ error: 'Enter the full cover path on this PC (for example F:\VastBot\assets\test\VASTBOT-TEST-cover.png).' });
-    if (!/\.(jpe?g|png)$/i.test(coverPath)) return res.status(400).json({ error: 'The cover file must be a JPG or PNG.' });
     const rawTracks = Array.isArray(b.tracks) ? b.tracks : [];
     if (rawTracks.length < 1 || rawTracks.length > 20) return res.status(400).json({ error: 'Add 1 to 20 tracks.' });
+    // Files uploaded to the site (POST /api/vast/uploads) are checked here; old PC paths still work too.
+    const uploadIds = [coverUpload, ...rawTracks.map((t: any) => str((t || {}).audioUpload, 40))]
+      .filter((x: string) => x && isUuid(x));
+    const uploads = new Map<string, any>();
+    if (uploadIds.length) {
+      const ur = (await pool.query('SELECT id, filename, mime, kind FROM distro_uploads WHERE id = ANY($1::uuid[])', [[...new Set(uploadIds)]]))
+        .rows;
+      for (const u of ur) uploads.set(u.id, u);
+    }
+    const checkUpload = (id: string, kind: 'art' | 'audio') => uploads.get(id) && uploads.get(id).kind === kind ? uploads.get(id) : null;
+    if (coverUpload) {
+      const up = isUuid(coverUpload) ? checkUpload(coverUpload, 'art') : null;
+      if (!up || !/^image\/(jpeg|png)$/.test(String(up.mime)))
+        return res.status(400).json({ error: 'Upload the cover image again. It must be a JPG or PNG file.' });
+    } else {
+      if (!coverPath || !vastAbsWin(coverPath)) return res.status(400).json({ error: 'Choose a cover image to upload (JPG or PNG).' });
+      if (!/\.(jpe?g|png)$/i.test(coverPath)) return res.status(400).json({ error: 'The cover file must be a JPG or PNG.' });
+    }
     const tracks = [];
     for (let i = 0; i < rawTracks.length; i++) {
       const t = rawTracks[i] || {};
@@ -2166,22 +2219,30 @@ async function main() {
       const title = str(t.title, 160);
       const artist = str(t.artist, 120);
       const audio = str(t.audio, 400);
+      const audioUpload = str(t.audioUpload, 40);
       const producer = str(t.producer, 200);
       const composer = str(t.composer, 200);
       const lyricsLanguage = str(t.lyricsLanguage, 60);
       const explicit = Boolean(t.explicit);
       if (!title) return res.status(400).json({ error: `Track ${n}: enter the track title.` });
       if (!artist) return res.status(400).json({ error: `Track ${n}: pick an artist.` });
-      if (!audio || !vastAbsWin(audio)) return res.status(400).json({ error: `Track ${n}: enter the full WAV path on this PC (for example F:\VastBot\assets\test\VASTBOT-TEST-tone.wav).` });
-      if (!/\.wav$/i.test(audio)) return res.status(400).json({ error: `Track ${n}: the audio file must be a .wav file.` });
-      tracks.push({ title, artist, audio, producer, composer, lyricsLanguage, explicit });
+      if (audioUpload) {
+        const up = isUuid(audioUpload) ? checkUpload(audioUpload, 'audio') : null;
+        if (!up || String(up.mime) !== 'audio/wav')
+          return res.status(400).json({ error: `Track ${n}: upload the WAV file again.` });
+      } else {
+        if (!audio || !vastAbsWin(audio)) return res.status(400).json({ error: `Track ${n}: choose a WAV file to upload.` });
+        if (!/\.wav$/i.test(audio)) return res.status(400).json({ error: `Track ${n}: the audio file must be a .wav file.` });
+      }
+      tracks.push({ title, artist, audio, audioUpload: audioUpload || '', producer, composer, lyricsLanguage, explicit });
     }
     if (rawTracks.length > 1 && !releaseTitle) return res.status(400).json({ error: 'Enter the release title when there is more than one track.' });
     const { rows } = await pool.query(
-      `INSERT INTO vast_uploads (label, release_title, genre, release_date, back_catalog, extra_details, cover_path, tracks, status, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'queued', $9)
+      `INSERT INTO vast_uploads (label, release_title, genre, release_date, back_catalog, extra_details, cover_path, cover_upload, tracks, status, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, 'queued', $10)
        RETURNING ${vastJobCols}`,
-      [label, releaseTitle, genre, releaseDate, backCatalog, extraDetails, coverPath, JSON.stringify(tracks), req.auth!.id]);
+      [label, releaseTitle, genre, releaseDate, backCatalog, extraDetails, coverPath,
+        coverUpload && isUuid(coverUpload) ? coverUpload : null, JSON.stringify(tracks), req.auth!.id]);
     res.status(201).json({ job: vastJobOut(rows[0]) });
   }));
 
