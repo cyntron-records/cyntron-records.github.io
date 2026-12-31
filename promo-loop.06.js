@@ -112,15 +112,36 @@ async function onAudioChosen(file) {
 
 // ---------------------------------------------------------------------------
 
+function videoEncoderConfig(codec, width, height, fps, hw) {
+  const cfg = { codec, width, height, bitrate: VIDEO_BITRATE, framerate: fps };
+  if (codec.startsWith('avc1')) cfg.avc = { format: 'avc' };
+  if (hw) cfg.hardwareAcceleration = hw;
+  return cfg;
+}
+
+// Many browsers only expose some H.264 profiles/levels or one encoder path (hardware or
+// software). Try them all with a real probe, then fall back to VP9 and AV1 in MP4.
 async function pickVideoCodec(width, height, fps) {
   if (typeof VideoEncoder === 'undefined') return null;
-  const codecs = ['avc1.64002a', 'avc1.640033', 'avc1.4d0033', 'avc1.42e033'];
-  for (const codec of codecs) {
+  const candidates = [];
+  for (const hw of [null, 'prefer-software', 'prefer-hardware']) {
+    for (const profile of ['avc1.6400', 'avc1.4d00', 'avc1.42e0']) {
+      for (const level of ['28', '29', '2a', '32', '33', '34']) {
+        candidates.push({ codec: profile + level, mux: 'avc', label: 'H.264', hw });
+      }
+    }
+  }
+  for (const hw of [null, 'prefer-software']) {
+    candidates.push({ codec: 'vp09.00.10.08', mux: 'vp9', label: 'VP9', hw });
+  }
+  for (const hw of [null, 'prefer-software']) {
+    candidates.push({ codec: 'av01.0.08M.08', mux: 'av1', label: 'AV1', hw });
+  }
+  for (const cand of candidates) {
+    const cfg = videoEncoderConfig(cand.codec, width, height, fps, cand.hw);
     try {
-      const res = await VideoEncoder.isConfigSupported({
-        codec, width, height, bitrate: VIDEO_BITRATE, framerate: fps, avc: { format: 'avc' },
-      });
-      if (res && res.supported && await videoCodecWorks(codec, width, height, fps)) return codec;
+      const res = await VideoEncoder.isConfigSupported(cfg);
+      if (res && res.supported && await videoCodecWorks(cfg)) return cand;
     } catch (e) { /* try next */ }
   }
   return null;

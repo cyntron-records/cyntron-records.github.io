@@ -1,20 +1,21 @@
 'use strict';
 
-function videoFail(e) {
+function videoFail(e, label) {
   const detail = e && e.message ? ' (' + e.message + ')' : '';
-  return new Error('H.264 video encoding failed in this browser' + detail +
-    '. No clip was saved. Use a recent desktop Chrome, Edge or Safari.');
+  return new Error((label || 'H.264') + ' video encoding failed in this browser' + detail +
+    '. No clip was saved. Use a recent desktop Chrome, Edge, Firefox or Safari.');
 }
 
 // isConfigSupported can report a video codec as supported even when the encoder fails
 // on the first frames, so encode two tiny test frames before choosing the codec.
-async function videoCodecWorks(codec, width, height, fps) {
+async function videoCodecWorks(cfg) {
   try {
     let failed = null;
     const enc = new VideoEncoder({ output: () => {}, error: e => { failed = e; } });
-    enc.configure({ codec, width, height, bitrate: VIDEO_BITRATE, framerate: fps, avc: { format: 'avc' } });
-    const cv = new OffscreenCanvas(width, height);
-    cv.getContext('2d').fillRect(0, 0, width, height);
+    enc.configure(cfg);
+    const cv = document.createElement('canvas');
+    cv.width = cfg.width; cv.height = cfg.height;
+    cv.getContext('2d').fillRect(0, 0, cfg.width, cfg.height);
     for (let i = 0; i < 2; i++) {
       const f = new VideoFrame(cv, { timestamp: i * 33333, duration: 33333 });
       enc.encode(f, { keyFrame: i === 0 });
@@ -64,7 +65,7 @@ async function encodeAudioTrack(muxer, audioCodec, muxName, buffer, start, durat
   onProgress(1);
 }
 
-async function renderVariant(fmt, s, videoCodec, audioCodec, onProgress) {
+async function renderVariant(fmt, s, video, audioCodec, onProgress) {
   const label = fmt === 'square' ? 'square' : 'vertical';
   const built = state.bases[fmt] || buildBase(fmt, currentArt(), s.title, s.artist);
   state.bases[fmt] = built;
@@ -79,7 +80,7 @@ async function renderVariant(fmt, s, videoCodec, audioCodec, onProgress) {
   const target = new Mp4Muxer.ArrayBufferTarget();
   const muxer = new Mp4Muxer.Muxer({
     target,
-    video: { codec: 'avc', width, height },
+    video: { codec: video.mux, width, height },
     audio: { codec: 'aac', numberOfChannels: 2, sampleRate: 48000 },
     fastStart: 'in-memory',
   });
@@ -90,16 +91,31 @@ async function renderVariant(fmt, s, videoCodec, audioCodec, onProgress) {
   });
 
   let encodeError = null;
+  let firstVideoChunk = true;
   const encoder = new VideoEncoder({
-    output: (chunk, meta) => { try { muxer.addVideoChunk(chunk, meta); } catch (e) { encodeError = e; } },
+    output: (chunk, meta) => {
+      try {
+        if (firstVideoChunk) {
+          firstVideoChunk = false;
+          // mp4-muxer needs colour details for VP9, and some browsers omit them from the metadata.
+          if (video.mux === 'vp9' && !(meta && meta.decoderConfig && meta.decoderConfig.colorSpace)) {
+            meta = { decoderConfig: {
+              codec: video.codec, codedWidth: width, codedHeight: height,
+              colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
+            } };
+          }
+        }
+        muxer.addVideoChunk(chunk, meta);
+      } catch (e) { encodeError = e; }
+    },
     error: e => { encodeError = e; },
   });
-  encoder.configure({ codec: videoCodec, width, height, bitrate: VIDEO_BITRATE, framerate: fps });
+  encoder.configure(videoEncoderConfig(video.codec, width, height, fps, video.hw));
 
   const started = performance.now();
   for (let f = 0; f < total; f++) {
     if (state.cancel) throw new Error('Cancelled.');
-    if (encodeError) throw videoFail(encodeError);
+    if (encodeError) throw videoFail(encodeError, video.label);
     const t = f / fps;
     ctx.drawImage(base, 0, 0);
     if (wave && state.env) {
@@ -121,13 +137,13 @@ async function renderVariant(fmt, s, videoCodec, audioCodec, onProgress) {
       await yieldToUi();
     }
   }
-  try { await encoder.flush(); } catch (e) { throw videoFail(e); }
+  try { await encoder.flush(); } catch (e) { throw videoFail(e, video.label); }
   encoder.close();
-  if (encodeError) throw videoFail(encodeError);
+  if (encodeError) throw videoFail(encodeError, video.label);
   muxer.finalize();
 
   const blob = new Blob([target.buffer], { type: 'video/mp4' });
-  return { fmt, blob, width, height };
+  return { fmt, blob, width, height, videoLabel: video.label };
 }
 
 function addResultCard(result, stem) {
@@ -137,7 +153,7 @@ function addResultCard(result, stem) {
   card.className = 'outcard';
   const sizeMb = (result.blob.size / 1048576).toFixed(1);
   card.innerHTML =
-    `<div class="outcard__head"><b>${result.fmt === 'square' ? 'Square 1080\u00d71080' : 'Vertical 1080\u00d71920'}</b><span>${sizeMb} MB</span></div>` +
+    `<div class="outcard__head"><b>${result.fmt === 'square' ? 'Square 1080\u00d71080' : 'Vertical 1080\u00d71920'}</b><span>${sizeMb} MB &middot; ${escapeHtml(result.videoLabel || 'H.264')}</span></div>` +
     `<video controls playsinline preload="metadata"></video>` +
     `<a class="btn btn--accent dl" download="${escapeHtml(name)}">Download MP4</a>`;
   const video = card.querySelector('video');
