@@ -213,6 +213,7 @@ async function migrate() {
       extra_details text NOT NULL DEFAULT '',
       cover_path text NOT NULL DEFAULT '',
       cover_upload uuid,
+      artist_emails jsonb NOT NULL DEFAULT '{}'::jsonb,
       tracks jsonb NOT NULL DEFAULT '[]'::jsonb,
       status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','filling','ready','error','submitting','submitted','submit_error')),
       log text NOT NULL DEFAULT '',
@@ -223,6 +224,7 @@ async function migrate() {
       submit_error text NOT NULL DEFAULT '',
       submit_screenshot bytea,
       result text NOT NULL DEFAULT '',
+      vast_release_id text NOT NULL DEFAULT '',
       claimed_at timestamptz,
       created_by uuid,
       created_at timestamptz NOT NULL DEFAULT now(),
@@ -230,6 +232,20 @@ async function migrate() {
     );
     CREATE INDEX IF NOT EXISTS vast_uploads_status ON vast_uploads (status, created_at);
     ALTER TABLE vast_uploads ADD COLUMN IF NOT EXISTS cover_upload uuid;
+    ALTER TABLE vast_uploads ADD COLUMN IF NOT EXISTS artist_emails jsonb NOT NULL DEFAULT '{}'::jsonb;
+    ALTER TABLE vast_uploads ADD COLUMN IF NOT EXISTS vast_release_id text NOT NULL DEFAULT '';
+    CREATE TABLE IF NOT EXISTS vast_actions (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      kind text NOT NULL,
+      payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+      status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','done','error')),
+      result text NOT NULL DEFAULT '',
+      error text NOT NULL DEFAULT '',
+      created_by uuid,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS vast_actions_status ON vast_actions (status, created_at);
     CREATE TABLE IF NOT EXISTS vast_meta (
       id boolean PRIMARY KEY DEFAULT true CHECK (id),
       artists jsonb NOT NULL DEFAULT '[]'::jsonb,
@@ -238,6 +254,8 @@ async function migrate() {
       watcher_seen timestamptz,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE vast_meta ADD COLUMN IF NOT EXISTS sync jsonb NOT NULL DEFAULT '{}'::jsonb;
+    ALTER TABLE vast_meta ADD COLUMN IF NOT EXISTS synced_at timestamptz;
   `);
   // Backfill once: every legacy admin runs Cyntron Records. Every account can submit demos as an artist,
   // so the artist role is not stored; user_roles holds only roles that were granted on purpose.
@@ -2016,18 +2034,37 @@ async function main() {
   // Staff create jobs in the panel; the watcher on Softmap's PC polls with its token,
   // runs upload.js (fill only), stores the screenshot, and runs --submit only on request.
   const watcherRow = async () => (await pool.query('SELECT * FROM vast_meta WHERE id = true')).rows[0] || null;
-  const vastJobCols = 'id,label,release_title,genre,release_date,back_catalog,extra_details,cover_path,cover_upload,tracks,status,log,error,submit_requested,submit_status,submit_error,result,(screenshot IS NOT NULL) AS has_fill_shot,(submit_screenshot IS NOT NULL) AS has_submit_shot,created_at,updated_at';
+  const vastJobCols = 'id,label,release_title,genre,release_date,back_catalog,extra_details,cover_path,cover_upload,artist_emails,tracks,status,log,error,submit_requested,submit_status,submit_error,result,vast_release_id,(screenshot IS NOT NULL) AS has_fill_shot,(submit_screenshot IS NOT NULL) AS has_submit_shot,created_at,updated_at';
+  const vastActionOut = (r: any) => ({
+    id: r.id, kind: r.kind, payload: r.payload || {}, status: r.status,
+    result: r.result || '', error: r.error || '', createdAt: r.created_at, updatedAt: r.updated_at,
+  });
+  const queueVastAction = async (kind: string, payload: any, userId: string) => {
+    const { rows } = await pool.query(
+      'INSERT INTO vast_actions (kind, payload, created_by) VALUES ($1, $2::jsonb, $3) RETURNING *',
+      [kind, JSON.stringify(payload), userId]);
+    return vastActionOut(rows[0]);
+  };
   const vastJobOut = (r: any) => ({
     id: r.id, label: r.label, releaseTitle: r.release_title, genre: r.genre, releaseDate: r.release_date,
     backCatalog: Boolean(r.back_catalog), extraDetails: r.extra_details, coverPath: r.cover_path,
     coverUpload: r.cover_upload || '', coverFile: r.cover_upload ? '/api/uploads/' + r.cover_upload : '',
-    tracks: (Array.isArray(r.tracks) ? r.tracks : []).map((t: any) => ({
-      ...t, audioUpload: (t && t.audioUpload) || '',
-      audioFile: t && t.audioUpload ? '/api/uploads/' + t.audioUpload : '',
-    })),
+    artistEmails: r.artist_emails && typeof r.artist_emails === 'object' && !Array.isArray(r.artist_emails) ? r.artist_emails : {},
+    tracks: (Array.isArray(r.tracks) ? r.tracks : []).map((t: any) => {
+      const artists = Array.isArray(t?.artists) && t.artists.length ? t.artists : (t?.artist ? [t.artist] : []);
+      return {
+        ...t, artists, artist: t?.artist || artists[0] || '', audioUpload: (t && t.audioUpload) || '',
+        audioFile: t && t.audioUpload ? '/api/uploads/' + t.audioUpload : '',
+        versions: (Array.isArray(t?.versions) ? t.versions : []).map((v: any) => ({
+          ...v, audioUpload: (v && v.audioUpload) || '',
+          audioFile: v && v.audioUpload ? '/api/uploads/' + v.audioUpload : '',
+        })),
+      };
+    }),
     status: r.status, log: r.log || '', error: r.error || '',
     submitRequested: Boolean(r.submit_requested), submitStatus: r.submit_status || '', submitError: r.submit_error || '',
-    result: r.result || '', hasFillShot: Boolean(r.has_fill_shot), hasSubmitShot: Boolean(r.has_submit_shot),
+    result: r.result || '', vastReleaseId: r.vast_release_id || '',
+    hasFillShot: Boolean(r.has_fill_shot), hasSubmitShot: Boolean(r.has_submit_shot),
     createdAt: r.created_at, updatedAt: r.updated_at,
   });
   const watcherTokenOk = (supplied: string, stored: string) => {
@@ -2119,9 +2156,12 @@ async function main() {
         'UPDATE vast_uploads SET status = $2, submit_status = $3, submit_error = $4, result = $5, log = $6, updated_at = now() WHERE id = $1',
         [cur.id, status, submitStatus, status === 'submit_error' ? errorText : '', resultText, logText]);
       if (status === 'submitted') {
+        const relId = str(b.releaseId, 80);
+        if (/^rel_[A-Za-z0-9_-]+$/.test(relId)) await pool.query('UPDATE vast_uploads SET vast_release_id = $2 WHERE id = $1', [cur.id, relId]);
         // The WAV and cover stay on the site only until Vast accepts the release.
-        const ids = [cur.cover_upload, ...((Array.isArray(cur.tracks) ? cur.tracks : []).map((t: any) => t && t.audioUpload))]
-          .filter((x: any) => typeof x === 'string' && isUuid(x));
+        const ids = [cur.cover_upload, ...((Array.isArray(cur.tracks) ? cur.tracks : []).flatMap((t: any) => [
+          t && t.audioUpload, ...(Array.isArray(t?.versions) ? t.versions.map((v: any) => v && v.audioUpload) : []),
+        ]))].filter((x: any) => typeof x === 'string' && isUuid(x));
         if (ids.length) await pool.query('DELETE FROM distro_uploads WHERE id = ANY($1::uuid[])', [ids]);
       }
       return res.json({ ok: true });
@@ -2139,20 +2179,159 @@ async function main() {
     res.json({ ok: true });
   }));
 
+  // Watcher pushes a snapshot of the Vast account (releases, signatures, artists, earnings, plan, tickets).
+  app.post('/api/vast/watcher/sync', requireWatcher, express.raw({ type: () => true, limit: '1mb' }), wrap(async (req, res) => {
+    let b: any = {};
+    try { b = JSON.parse(Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '{}'); } catch { return res.status(400).json({ error: 'Send a JSON snapshot.' }); }
+    const artists = (Array.isArray(b.artists) ? b.artists : []).slice(0, 200).map((a: any) => ({
+      id: str(a?.id, 80), name: str(a?.name, 120), spotify: str(a?.spotify, 400), apple: str(a?.apple, 400),
+    })).filter((a: any) => a.name);
+    const releases = (Array.isArray(b.releases) ? b.releases : []).slice(0, 40).map((r: any) => {
+      const sg = r && r.signatures && typeof r.signatures === 'object' ? r.signatures : null;
+      const signatures = sg ? {
+        ownLabel: Boolean(sg.ownLabel), labelName: str(sg.labelName, 200), complete: Boolean(sg.complete),
+        owner: { name: str(sg.owner?.name, 120), signed: Boolean(sg.owner?.signed), signerName: str(sg.owner?.signerName, 160), coversArtist: str(sg.owner?.coversArtist, 120) },
+        artists: (Array.isArray(sg.artists) ? sg.artists : []).slice(0, 60).map((a: any) => ({
+          name: str(a?.name, 120), covered: Boolean(a?.covered), signed: Boolean(a?.signed),
+          signerName: str(a?.signerName, 160), email: a?.email ? str(a.email, 200) : '',
+          sentAt: typeof a?.sentAt === 'number' ? a.sentAt : null,
+        })),
+      } : null;
+      return {
+        id: str(r?.id, 80), title: str(r?.title, 200), labelName: str(r?.labelName, 200),
+        status: str(r?.status, 40), statusNote: str(r?.statusNote, 300), releaseDate: str(r?.releaseDate, 40),
+        trackCount: Math.max(0, Math.min(100, Number(r?.trackCount) || 0)), upc: str(r?.upc, 60),
+        createdAt: r?.createdAt ?? null, signatures,
+      };
+    }).filter((r: any) => r.id);
+    const e = b.earnings && typeof b.earnings === 'object' ? b.earnings : null;
+    const earnings = e ? {
+      currency: str(e.currency, 8), earnedCents: Number(e.earnedCents) || 0, paidCents: Number(e.paidCents) || 0,
+      sendingCents: Number(e.sendingCents) || 0, balanceCents: Number(e.balanceCents) || 0,
+      minPayoutCents: Number(e.minPayoutCents) || 0, connect: str(e.connect, 20), stripeEnabled: Boolean(e.stripeEnabled),
+    } : null;
+    const bl = b.billing && typeof b.billing === 'object' ? b.billing : null;
+    const billing = bl ? { enabled: Boolean(bl.enabled), subscribed: Boolean(bl.subscribed),
+      subscriptionStatus: str(bl.subscription?.status, 40), subscriptionPlan: str(bl.subscription?.plan, 40) } : null;
+    const ac = b.account && typeof b.account === 'object' ? b.account : null;
+    const account = ac ? { name: str(ac.name, 120), email: str(ac.email, 200), plan: str(ac.plan, 30), emailVerified: Boolean(ac.emailVerified), createdAt: ac.createdAt ?? null } : null;
+    const tickets = (Array.isArray(b.tickets) ? b.tickets : []).slice(0, 10).map((t: any) => ({
+      id: str(t?.id, 80), number: Number(t?.number) || 0, topic: str(t?.topic, 80), status: str(t?.status, 30),
+      messageCount: Number(t?.messageCount) || (Array.isArray(t?.messages) ? t.messages.length : 0),
+      createdAt: t?.createdAt ?? null, updatedAt: t?.updatedAt ?? null,
+    })).filter((t: any) => t.id);
+    const snapshot = { artists, releases, earnings, billing, account, tickets };
+    await pool.query(
+      'UPDATE vast_meta SET sync = $1::jsonb, synced_at = now(), artists = $2::jsonb, watcher_seen = now(), updated_at = now() WHERE id = true',
+      [JSON.stringify(snapshot), JSON.stringify(artists.map((a: any) => a.name))]);
+    res.json({ ok: true });
+  }));
+
+  // The watcher runs queued actions on Vast (artists, signature invites, support messages) with the saved Vast session.
+  app.post('/api/vast/watcher/actions/next', requireWatcher, wrap(async (_req, res) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const row = (await client.query("SELECT * FROM vast_actions WHERE status = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED")).rows[0];
+      if (!row) { await client.query('COMMIT'); return res.json({ action: null }); }
+      const upd = (await client.query("UPDATE vast_actions SET status = 'running', updated_at = now() WHERE id = $1 RETURNING *", [row.id])).rows[0];
+      await client.query('COMMIT');
+      res.json({ action: { id: upd.id, kind: upd.kind, payload: upd.payload || {} } });
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
+  }));
+
+  app.post('/api/vast/watcher/actions/:id/result', requireWatcher, wrap(async (req, res) => {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Action not found.' });
+    const ok = Boolean(req.body?.ok);
+    const result = str(req.body?.result, 2000);
+    const error = str(req.body?.error, 2000) || 'The watcher could not finish this action.';
+    const upd = await pool.query(
+      "UPDATE vast_actions SET status = $2, result = $3, error = $4, updated_at = now() WHERE id = $1 AND status = 'running' RETURNING id",
+      [req.params.id, ok ? 'done' : 'error', ok ? result : '', ok ? '' : error]);
+    if (!upd.rows.length) return res.status(409).json({ error: 'This action is not running.' });
+    res.json({ ok: true });
+  }));
+
+  // Staff-only Vast actions: saved artists, signature invites and support messages (the watcher runs them on Vast).
+  const vastIdOk = (v: string, prefix: string) => v.startsWith(prefix) && v.length <= 80 && /^[A-Za-z0-9_-]+$/.test(v);
+  const emailOk = (v: string) => {
+    const i = v.indexOf('@');
+    return v.length <= 200 && i > 0 && v.indexOf('.', i) > i + 1 && !v.includes(' ') && !v.includes('\t') && !v.includes('\n');
+  };
+
+  app.post('/api/vast/artists', requireAuth, requireStaff, wrap(async (req, res) => {
+    const b = req.body || {};
+    const action = str(b.action, 20) || 'add';
+    const name = str(b.name, 120);
+    const spotify = str(b.spotify, 400);
+    const apple = str(b.apple, 400);
+    if (action === 'remove') {
+      const id = str(b.id, 80);
+      if (!vastIdOk(id, 'art_')) return res.status(400).json({ error: 'That artist is not saved on Vast yet. Reload the page.' });
+      return res.json({ action: await queueVastAction('artist_remove', { id, name }, req.auth!.id) });
+    }
+    if (action !== 'add' && action !== 'update') return res.status(400).json({ error: 'Unknown artist action.' });
+    if (!name) return res.status(400).json({ error: 'Enter the artist name.' });
+    if (spotify && !isUrl(spotify)) return res.status(400).json({ error: 'Enter a full http(s) Spotify link, or leave it empty.' });
+    if (apple && !isUrl(apple)) return res.status(400).json({ error: 'Enter a full http(s) Apple Music link, or leave it empty.' });
+    if (action === 'update') {
+      const id = str(b.id, 80);
+      if (!vastIdOk(id, 'art_')) return res.status(400).json({ error: 'That artist is not saved on Vast yet. Reload the page.' });
+      return res.json({ action: await queueVastAction('artist_update', { id, name, spotify, apple }, req.auth!.id) });
+    }
+    res.json({ action: await queueVastAction('artist_add', { name, spotify, apple }, req.auth!.id) });
+  }));
+
+  app.post('/api/vast/releases/:id/signatures/invite', requireAuth, requireStaff, wrap(async (req, res) => {
+    const releaseId = String(req.params.id || '');
+    if (!vastIdOk(releaseId, 'rel_')) return res.status(404).json({ error: 'Release not found.' });
+    const b = req.body || {};
+    const artistName = str(b.artistName, 120);
+    const email = str(b.email, 200);
+    if (!artistName) return res.status(400).json({ error: 'Pick an artist.' });
+    if (!emailOk(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    res.json({ action: await queueVastAction('signature_invite', { releaseId, artistName, email }, req.auth!.id) });
+  }));
+
+  app.post('/api/vast/support', requireAuth, requireStaff, wrap(async (req, res) => {
+    const b = req.body || {};
+    const name = str(b.name, 120);
+    const email = str(b.email, 200);
+    const topic = str(b.topic, 80);
+    const message = str(b.message, 4000);
+    const topics = ['Release status', 'Royalties and payouts', 'Cover art or audio files', 'Artist profiles', 'Plan and billing', 'Something else'];
+    if (!name) return res.status(400).json({ error: 'Enter your name.' });
+    if (!emailOk(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (!topics.includes(topic)) return res.status(400).json({ error: 'Pick what this is about.' });
+    if (message.length < 10) return res.status(400).json({ error: 'Write at least 10 characters.' });
+    res.json({ action: await queueVastAction('support_message', { name, email, topic, message }, req.auth!.id) });
+  }));
+
   // Staff-only: jobs, saved Vast artists and watcher state for the Label ops panel.
   app.get('/api/vast', requireAuth, requireStaff, wrap(async (_req, res) => {
     const meta = await watcherRow();
     const jobs = (await pool.query(`SELECT ${vastJobCols} FROM vast_uploads ORDER BY created_at DESC LIMIT 25`)).rows;
+    const actions = (await pool.query('SELECT * FROM vast_actions ORDER BY created_at DESC LIMIT 20')).rows;
     const seen = meta?.watcher_seen ? new Date(meta.watcher_seen).getTime() : 0;
+    const sync = meta?.sync && typeof meta.sync === 'object' ? meta.sync : {};
     res.json({
       jobs: jobs.map(vastJobOut),
       artists: Array.isArray(meta?.artists) ? meta.artists : [],
+      artistList: Array.isArray(sync.artists) ? sync.artists : [],
+      releases: Array.isArray(sync.releases) ? sync.releases : [],
+      earnings: sync.earnings || null,
+      billing: sync.billing || null,
+      account: sync.account || null,
+      tickets: Array.isArray(sync.tickets) ? sync.tickets : [],
+      syncedAt: meta?.synced_at || null,
+      actions: actions.map(vastActionOut),
       watcher: {
         paired: Boolean(meta?.watcher_token), host: meta?.watcher_host || '',
         lastSeen: meta?.watcher_seen || null, online: Boolean(seen && Date.now() - seen < 20000),
       },
     });
   }));
+
 
   // Staff-only Vast file uploads (cover art and WAV tracks). Stored in distro_uploads until Vast accepts the release.
   app.post('/api/vast/uploads', requireAuth, requireStaff, express.raw({ type: () => true, limit: '80mb' }), wrap(async (req, res) => {
@@ -2194,30 +2373,49 @@ async function main() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) return res.status(400).json({ error: 'Enter the release date.' });
     const rawTracks = Array.isArray(b.tracks) ? b.tracks : [];
     if (rawTracks.length < 1 || rawTracks.length > 20) return res.status(400).json({ error: 'Add 1 to 20 tracks.' });
+    const artistEmailsIn = b.artistEmails && typeof b.artistEmails === 'object' && !Array.isArray(b.artistEmails) ? b.artistEmails : {};
+    const artistEmails: Record<string, string> = {};
+    for (const key of Object.keys(artistEmailsIn).slice(0, 60)) {
+      const an = str(key, 120);
+      const em = str(artistEmailsIn[key], 200);
+      if (an && em) {
+        if (!emailOk(em)) return res.status(400).json({ error: `Enter a valid email address for ${an}, or leave it empty.` });
+        artistEmails[an] = em;
+      }
+    }
     // Files uploaded to the site (POST /api/vast/uploads) are checked here; old PC paths still work too.
-    const uploadIds = [coverUpload, ...rawTracks.map((t: any) => str((t || {}).audioUpload, 40))]
-      .filter((x: string) => x && isUuid(x));
+    const uploadIds = [coverUpload];
+    for (const rt of rawTracks) {
+      if (rt && typeof rt === 'object') {
+        uploadIds.push(str(rt.audioUpload, 40));
+        if (Array.isArray(rt.versions)) for (const v of rt.versions) if (v && typeof v === 'object') uploadIds.push(str(v.audioUpload, 40));
+      }
+    }
+    const validIds = uploadIds.filter((x) => x && isUuid(x));
     const uploads = new Map<string, any>();
-    if (uploadIds.length) {
-      const ur = (await pool.query('SELECT id, filename, mime, kind FROM distro_uploads WHERE id = ANY($1::uuid[])', [[...new Set(uploadIds)]]))
-        .rows;
+    if (validIds.length) {
+      const ur = (await pool.query('SELECT id, filename, mime, kind FROM distro_uploads WHERE id = ANY($1::uuid[])', [[...new Set(validIds)]])).rows;
       for (const u of ur) uploads.set(u.id, u);
     }
-    const checkUpload = (id: string, kind: 'art' | 'audio') => uploads.get(id) && uploads.get(id).kind === kind ? uploads.get(id) : null;
+    const audioOk = (id: string) => { const up = isUuid(id) ? uploads.get(id) : null; return Boolean(up && up.kind === 'audio' && String(up.mime) === 'audio/wav'); };
     if (coverUpload) {
-      const up = isUuid(coverUpload) ? checkUpload(coverUpload, 'art') : null;
-      if (!up || !/^image\/(jpeg|png)$/.test(String(up.mime)))
+      const up = isUuid(coverUpload) ? uploads.get(coverUpload) : null;
+      if (!up || up.kind !== 'art' || !['image/jpeg', 'image/png'].includes(String(up.mime)))
         return res.status(400).json({ error: 'Upload the cover image again. It must be a JPG or PNG file.' });
     } else {
       if (!coverPath || !vastAbsWin(coverPath)) return res.status(400).json({ error: 'Choose a cover image to upload (JPG or PNG).' });
-      if (!/\.(jpe?g|png)$/i.test(coverPath)) return res.status(400).json({ error: 'The cover file must be a JPG or PNG.' });
+      const cl = coverPath.toLowerCase();
+      if (!cl.endsWith('.jpg') && !cl.endsWith('.jpeg') && !cl.endsWith('.png')) return res.status(400).json({ error: 'The cover file must be a JPG or PNG.' });
     }
     const tracks = [];
     for (let i = 0; i < rawTracks.length; i++) {
       const t = rawTracks[i] || {};
       const n = i + 1;
       const title = str(t.title, 160);
-      const artist = str(t.artist, 120);
+      const legacyArtist = str(t.artist, 120);
+      const artistList = (Array.isArray(t.artists) ? t.artists : legacyArtist ? [legacyArtist] : [])
+        .map((a: any) => str(typeof a === 'string' ? a : a?.name, 120)).filter(Boolean);
+      const artists = [...new Set(artistList)].slice(0, 8);
       const audio = str(t.audio, 400);
       const audioUpload = str(t.audioUpload, 40);
       const producer = str(t.producer, 200);
@@ -2225,24 +2423,40 @@ async function main() {
       const lyricsLanguage = str(t.lyricsLanguage, 60);
       const explicit = Boolean(t.explicit);
       if (!title) return res.status(400).json({ error: `Track ${n}: enter the track title.` });
-      if (!artist) return res.status(400).json({ error: `Track ${n}: pick an artist.` });
+      if (!artists.length) return res.status(400).json({ error: `Track ${n}: pick a saved artist.` });
       if (audioUpload) {
-        const up = isUuid(audioUpload) ? checkUpload(audioUpload, 'audio') : null;
-        if (!up || String(up.mime) !== 'audio/wav')
-          return res.status(400).json({ error: `Track ${n}: upload the WAV file again.` });
+        if (!audioOk(audioUpload)) return res.status(400).json({ error: `Track ${n}: upload the WAV file again.` });
       } else {
         if (!audio || !vastAbsWin(audio)) return res.status(400).json({ error: `Track ${n}: choose a WAV file to upload.` });
-        if (!/\.wav$/i.test(audio)) return res.status(400).json({ error: `Track ${n}: the audio file must be a .wav file.` });
+        if (!audio.toLowerCase().endsWith('.wav')) return res.status(400).json({ error: `Track ${n}: the audio file must be a .wav file.` });
       }
-      tracks.push({ title, artist, audio, audioUpload: audioUpload || '', producer, composer, lyricsLanguage, explicit });
+      const rawVersions = Array.isArray(t.versions) ? t.versions : [];
+      if (rawVersions.length > 5) return res.status(400).json({ error: `Track ${n}: at most 5 versions are allowed.` });
+      const versions = [];
+      for (let k = 0; k < rawVersions.length; k++) {
+        const v = rawVersions[k] || {};
+        const vName = str(v.name, 60);
+        const vTitle = str(v.title, 160);
+        const vLegacy = str(v.audio, 400);
+        const vUpload = str(v.audioUpload, 40);
+        if (!vName) return res.status(400).json({ error: `Track ${n} version ${k + 1}: enter the version name (for example Slowed).` });
+        if (vUpload) {
+          if (!audioOk(vUpload)) return res.status(400).json({ error: `Track ${n} version ${k + 1}: upload the WAV file again.` });
+        } else {
+          if (!vLegacy || !vastAbsWin(vLegacy)) return res.status(400).json({ error: `Track ${n} version ${k + 1}: choose a WAV file.` });
+          if (!vLegacy.toLowerCase().endsWith('.wav')) return res.status(400).json({ error: `Track ${n} version ${k + 1}: the audio file must be a .wav file.` });
+        }
+        versions.push({ title: vTitle, name: vName, audio: vLegacy, audioUpload: vUpload || '' });
+      }
+      tracks.push({ title, artist: artists[0], artists, audio, audioUpload: audioUpload || '', producer, composer, lyricsLanguage, explicit, versions });
     }
     if (rawTracks.length > 1 && !releaseTitle) return res.status(400).json({ error: 'Enter the release title when there is more than one track.' });
     const { rows } = await pool.query(
-      `INSERT INTO vast_uploads (label, release_title, genre, release_date, back_catalog, extra_details, cover_path, cover_upload, tracks, status, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, 'queued', $10)
+      `INSERT INTO vast_uploads (label, release_title, genre, release_date, back_catalog, extra_details, cover_path, cover_upload, artist_emails, tracks, status, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, 'queued', $11)
        RETURNING ${vastJobCols}`,
       [label, releaseTitle, genre, releaseDate, backCatalog, extraDetails, coverPath,
-        coverUpload && isUuid(coverUpload) ? coverUpload : null, JSON.stringify(tracks), req.auth!.id]);
+        coverUpload && isUuid(coverUpload) ? coverUpload : null, JSON.stringify(artistEmails), JSON.stringify(tracks), req.auth!.id]);
     res.status(201).json({ job: vastJobOut(rows[0]) });
   }));
 

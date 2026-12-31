@@ -7,7 +7,7 @@ import {
   DistroForm, emptyForm, fromRelease,
   type DistroLabel, type DistroLabelState, type DistroPayload, type DistroProvider, type DistroRelease, type DistroShared,
 } from './DistroPanel';
-import { VastUploadPanel } from './VastUploadPanel';
+import { VastWorkspace } from './vast/VastWorkspace';
 
 const STATUSES = ['Draft', 'Ready', 'Submitted', 'Live', 'Rejected'];
 const KIND_LABEL: Record<string, string> = { parent: 'Parent label', label: 'Label', sublabel: 'Sublabel' };
@@ -523,7 +523,7 @@ export const DistroLabelPage: React.FC<LabelPageProps> = ({ label, state, provid
         </aside>
       </div>
 
-      <VastUploadPanel labelName={label.name} />
+      <VastWorkspace labelName={label.name} />
     </div>
   );
 };
