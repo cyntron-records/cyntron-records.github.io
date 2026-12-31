@@ -119,40 +119,72 @@ function videoEncoderConfig(codec, width, height, fps, hw) {
   return cfg;
 }
 
-// Many browsers only expose some H.264 profiles/levels or one encoder path (hardware or
-// software). Try them all with a real probe, then fall back to VP9 and AV1 in MP4.
-async function pickVideoCodec(width, height, fps) {
-  if (typeof VideoEncoder === 'undefined') return null;
+// Codec candidates in the order they are probed. Software encoders come first: on
+// Windows, hardware encoders can pass a short probe and then fail with "Encoding error."
+// part way through a full 450-frame clip, while the software encoders are reliable.
+// The VP9 and AV1 levels must be big enough for 1080x1920 at the chosen frame rate
+// (level 1.0 cannot hold a 1080x1920 frame and some browsers reject it).
+function videoCodecCandidates(width, height, fps) {
   const candidates = [];
-  for (const hw of [null, 'prefer-software', 'prefer-hardware']) {
+  for (const hw of ['prefer-software', null, 'prefer-hardware']) {
     for (const profile of ['avc1.6400', 'avc1.4d00', 'avc1.42e0']) {
       for (const level of ['28', '29', '2a', '32', '33', '34']) {
         candidates.push({ codec: profile + level, mux: 'avc', label: 'H.264', hw });
       }
     }
   }
-  for (const hw of [null, 'prefer-software']) {
-    candidates.push({ codec: 'vp09.00.10.08', mux: 'vp9', label: 'VP9', hw });
+  for (const hw of ['prefer-software', null]) {
+    for (const level of ['40', '41', '50', '51', '60']) {
+      candidates.push({ codec: 'vp09.00.' + level + '.08', mux: 'vp9', label: 'VP9', hw });
+    }
   }
-  for (const hw of [null, 'prefer-software']) {
-    candidates.push({ codec: 'av01.0.08M.08', mux: 'av1', label: 'AV1', hw });
+  for (const hw of ['prefer-software', null]) {
+    for (const level of ['08', '09', '0C', '0D']) {
+      candidates.push({ codec: 'av01.0.' + level + 'M.08', mux: 'av1', label: 'AV1', hw });
+    }
   }
-  for (const cand of candidates) {
-    const cfg = videoEncoderConfig(cand.codec, width, height, fps, cand.hw);
-    try {
-      const res = await VideoEncoder.isConfigSupported(cfg);
-      if (res && res.supported && await videoCodecWorks(cfg)) return cand;
-    } catch (e) { /* try next */ }
-  }
-  return null;
+  return candidates;
+}
+
+// One codec is probed only when it is needed. The caller can keep calling next() after a
+// full encode fails, so the page tries the next working codec instead of giving up.
+function videoCodecChooser(width, height, fps) {
+  const candidates = videoCodecCandidates(width, height, fps);
+  const failures = [];
+  let index = 0;
+  return {
+    failures,
+    async next() {
+      if (typeof VideoEncoder === 'undefined') return null;
+      while (index < candidates.length) {
+        const cand = candidates[index++];
+        const cfg = videoEncoderConfig(cand.codec, width, height, fps, cand.hw);
+        try {
+          const res = await VideoEncoder.isConfigSupported(cfg);
+          if (!res || !res.supported) {
+            failures.push({ codec: cand.codec, hw: cand.hw || 'default', error: 'not supported' });
+            continue;
+          }
+          const probe = await videoCodecWorks(cfg);
+          if (!probe.ok) {
+            failures.push({ codec: cand.codec, hw: cand.hw || 'default', error: probe.error || 'probe failed' });
+            continue;
+          }
+          return cand;
+        } catch (e) {
+          failures.push({ codec: cand.codec, hw: cand.hw || 'default', error: errorText(e) });
+        }
+      }
+      return null;
+    },
+  };
 }
 
 // isConfigSupported can report AAC as supported even when the encoder fails on the first
 // frame, so encode a tiny silent chunk to be sure before choosing the codec.
-
 async function audioCodecWorks(codec) {
+  let failed = null;
   try {
-    let failed = null;
     const encoder = new AudioEncoder({
       output: () => {},
       error: e => { failed = e; },
@@ -166,22 +198,35 @@ async function audioCodecWorks(codec) {
     probe.close();
     await encoder.flush();
     encoder.close();
-    return !failed;
+    if (failed) return { ok: false, error: errorText(failed) };
+    return { ok: true, error: '' };
   } catch (e) {
-    return false;
+    return { ok: false, error: errorText(e) };
   }
 }
 
 // Only AAC is accepted. An MP4 with Opus audio is rejected by TikTok and some
 // other players, so the render is blocked when AAC is not available.
 async function pickAudioCodec() {
-  if (typeof AudioEncoder === 'undefined') return null;
+  state.audioError = '';
+  if (typeof AudioEncoder === 'undefined') {
+    state.audioError = 'AudioEncoder is not available in this browser';
+    return null;
+  }
   const codec = 'mp4a.40.2';
   try {
     const res = await AudioEncoder.isConfigSupported({ codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 });
-    if (!res || !res.supported) return null;
-  } catch (e) { return null; }
-  return (await audioCodecWorks(codec)) ? codec : null;
+    if (!res || !res.supported) {
+      state.audioError = 'AAC (mp4a.40.2) is not supported in this browser';
+      return null;
+    }
+  } catch (e) { state.audioError = errorText(e); return null; }
+  const probe = await audioCodecWorks(codec);
+  if (!probe.ok) {
+    state.audioError = 'the AAC test encode failed: ' + probe.error;
+    return null;
+  }
+  return codec;
 }
 
 async function renderClipAudio(buffer, start, duration) {
