@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { LABEL_SERVICES } from '../labelServices';
+import { ServicesTabs } from './ServicesTabs';
 
 const EMPTY = {
   artistName: '', email: '', service: '', releaseName: '', link: '', note: '',
@@ -87,6 +88,7 @@ export const LabelServicesView: React.FC = () => {
   return (
     <>
       <div className="wrap">
+        <ServicesTabs active="label" />
         <div className="page-head">
           <p className="eyebrow">
             <Wrench size={14} aria-hidden="true" /> Tools

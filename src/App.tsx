@@ -11,6 +11,8 @@ import { JoinLabelView } from './components/JoinLabelView';
 import { PromoBundlesView } from './components/PromoBundlesView';
 import { CoverStudioPremiumView } from './components/CoverStudioPremiumView';
 import { LabelServicesView } from './components/LabelServicesView';
+import { PaidServicesView } from './components/PaidServicesView';
+import { PaidOrdersPanel } from './components/PaidOrdersPanel';
 import { DemoDropView } from './components/DemoDropView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { LabelPlatformView } from './components/LabelPlatformView';
@@ -107,7 +109,8 @@ export default function App() {
           {tab === 'join' && <JoinLabelView />}
           {tab === 'promo' && <PromoBundlesView />}
           {tab === 'cover-premium' && <CoverStudioPremiumView />}
-          {tab === 'services' && <LabelServicesView />}
+          {tab === 'services' && sub === 'paid' && <PaidServicesView key={section} slug={section} />}
+          {tab === 'services' && sub !== 'paid' && <LabelServicesView />}
           {tab === 'submit' && <DemoDropView user={user} onOpenAuth={openAuth} />}
           {tab === 'manage' && isStaff(user) && <LabelPlatformView slug={sub} section={section} />}
           {tab === 'manage' && !isStaff(user) && (
@@ -122,6 +125,14 @@ export default function App() {
             <div className="wrap">
               <p className="notice notice--info" style={{ marginTop: 28 }} role="status">
                 <span>Smart Links Pro requests are for label staff. Sign in with a staff account, or ask a Cyntron admin for a role.</span>
+              </p>
+            </div>
+          )}
+          {tab === 'paid-orders' && isStaff(user) && <PaidOrdersPanel />}
+          {tab === 'paid-orders' && !isStaff(user) && (
+            <div className="wrap">
+              <p className="notice notice--info" style={{ marginTop: 28 }} role="status">
+                <span>Paid service orders are for label staff. Sign in with a staff account, or ask a Cyntron admin for a role.</span>
               </p>
             </div>
           )}

@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { COVER_PACKAGES, COVER_SEND } from '../coverPackages';
+import { ServicesTabs } from './ServicesTabs';
 
 const EMPTY = {
   artistName: '', email: '', pack: '', trackName: '', releaseDate: '',
@@ -91,6 +92,7 @@ export const CoverStudioPremiumView: React.FC = () => {
   return (
     <>
       <div className="wrap">
+        <ServicesTabs active="cover" />
         <div className="page-head">
           <p className="eyebrow">
             <Palette size={14} aria-hidden="true" /> Tools

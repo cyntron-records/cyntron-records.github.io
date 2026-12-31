@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Building2, ChevronDown, ExternalLink, Home, Link2, LogOut, Megaphone, Menu, Shield, Upload, User as UserIcon, X,
+  Building2, ChevronDown, ExternalLink, Home, LogOut, Menu, Upload, User as UserIcon, X,
 } from 'lucide-react';
 import { isStaff, roleSummary } from '../roles';
 import { activeKeysFor, isNavItemActive, NAV_GROUPS, sectionsForGroup, type NavItem } from '../nav';
@@ -21,6 +21,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetGroup, setSheetGroup] = useState<string | null>(null);
   const [stuck, setStuck] = useState(false);
 
   const sentinel = useRef<HTMLDivElement>(null);
@@ -63,7 +64,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   const toggleSheet = () => {
-    setSheetOpen((value) => !value);
+    if (!sheetOpen) {
+      const activeGroup = groups.find((entry) => entry.sections.some((section) => section.items.some(itemActive)));
+      setSheetGroup(activeGroup?.group.id ?? groups[0]?.group.id ?? null);
+    }
+    setSheetOpen(!sheetOpen);
     setOpenGroup(null);
     setAccountOpen(false);
   };
@@ -222,9 +227,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           id: 'account-ops', label: 'Label ops desk', hint: 'Releases, roster, distribution and team',
           icon: Building2, tab: 'manage', activeKey: 'ops',
         },
-        { id: 'account-outnow', label: 'Out Now', hint: 'Daily release poster and captions', icon: Megaphone, tab: 'outnow' },
-        { id: 'account-smart-links-pro', label: 'Smart Links Pro', hint: 'Pro requests from the site', icon: Link2, tab: 'smart-link-orders' },
-        { id: 'account-admin', label: 'A&R desk', hint: 'Demo queue and review', icon: Shield, tab: 'admin' },
       ]
     : [
         { id: 'account-submit', label: 'My submissions', hint: 'Send a demo and track it', icon: Upload, tab: 'submit' },
@@ -384,17 +386,35 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             </button>
 
-            {groups.map(({ group, sections }) => (
-              <div className="nav-sheet__group" key={group.id} role="group" aria-label={group.label}>
-                <p className="nav-sheet__label" aria-hidden="true">{group.label}</p>
-                {sections.map((section, index) => (
-                  <React.Fragment key={`${group.id}-${section.heading ?? index}`}>
-                    {section.heading && <p className="nav-sheet__sub">{section.heading}</p>}
-                    {section.items.map(renderItem)}
-                  </React.Fragment>
-                ))}
-              </div>
-            ))}
+            {groups.map(({ group, sections }) => {
+              const isOpen = sheetGroup === group.id;
+              const groupActive = sections.some((section) => section.items.some(itemActive));
+              return (
+                <div className={`nav-sheet__group${isOpen ? ' is-open' : ''}`} key={group.id} role="group" aria-label={group.label}>
+                  <button
+                    type="button"
+                    className={`nav-sheet__toggle${groupActive ? ' is-active' : ''}`}
+                    aria-expanded={isOpen}
+                    aria-controls={`sheet-group-${group.id}`}
+                    onClick={() => setSheetGroup(isOpen ? null : group.id)}
+                  >
+                    <span>{group.label}</span>
+                    {groupActive && <span className="nav-sheet__dot" aria-hidden="true" />}
+                    <ChevronDown className="nav-caret" aria-hidden="true" />
+                  </button>
+                  {isOpen && (
+                    <div className="nav-sheet__panel" id={`sheet-group-${group.id}`}>
+                      {sections.map((section, index) => (
+                        <React.Fragment key={`${group.id}-${section.heading ?? index}`}>
+                          {section.heading && <p className="nav-sheet__sub">{section.heading}</p>}
+                          {section.items.map(renderItem)}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
 
             <div className="nav-sheet__foot">
               {user ? (

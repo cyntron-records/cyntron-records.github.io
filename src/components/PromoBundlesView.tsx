@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { PROMO_BUNDLES, PROMO_SEND } from '../promoBundles';
+import { ServicesTabs } from './ServicesTabs';
 
 const EMPTY = {
   artistName: '', email: '', bundle: '', releaseName: '', releaseDate: '',
@@ -90,6 +91,7 @@ export const PromoBundlesView: React.FC = () => {
   return (
     <>
       <div className="wrap">
+        <ServicesTabs active="promo" />
         <div className="page-head">
           <p className="eyebrow">
             <Package size={14} aria-hidden="true" /> Tools

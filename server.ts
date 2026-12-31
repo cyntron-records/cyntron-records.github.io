@@ -12,6 +12,7 @@ import { DISTRIBUTORS, DistributorError, distributorById, pushDistributorRelease
 import { PROMO_BUNDLES } from './src/promoBundles';
 import { COVER_PACKAGES } from './src/coverPackages';
 import { LABEL_SERVICES } from './src/labelServices';
+import { PAID_SERVICES, PAID_ORDER_STATUSES, PAID_FILE_EXTENSIONS, PAID_FILE_LIMIT, PAID_FILE_MAX_BYTES } from './src/paidServices';
 
 const { DATABASE_URL, JWT_SECRET, GEMINI_API_KEY } = process.env;
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGIN || 'http://localhost:5173').split(',').map(s => s.trim());
@@ -390,6 +391,28 @@ async function migrate() {
       updated_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (slug, link_key)
     );
+    CREATE TABLE IF NOT EXISTS paid_service_orders (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      service_id text NOT NULL,
+      service_name text NOT NULL,
+      price_cents integer NOT NULL,
+      buyer_name text NOT NULL,
+      email text NOT NULL,
+      links text NOT NULL DEFAULT '',
+      files jsonb NOT NULL DEFAULT '[]'::jsonb,
+      notes text NOT NULL DEFAULT '',
+      status text NOT NULL DEFAULT 'New',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS paid_service_orders_created ON paid_service_orders (created_at DESC);
+    CREATE TABLE IF NOT EXISTS paid_service_uploads (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      filename text NOT NULL,
+      mime text NOT NULL DEFAULT 'application/octet-stream',
+      size integer NOT NULL,
+      data bytea NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
     ALTER TABLE smart_link_orders ADD COLUMN IF NOT EXISTS confirmed_at timestamptz;
   `);
 }
@@ -415,6 +438,15 @@ const smartLinkOrderOut = (r: any) => ({
   planId: r.plan_id, planName: r.plan_name, priceCents: Number(r.price_cents),
   options: String(r.options || '').split(',').map((v) => v.trim()).filter(Boolean),
   note: r.note || '', createdAt: r.created_at, confirmedAt: r.confirmed_at || null,
+});
+
+// Row shape for the staff paid service order list (GET /api/paid-service-orders).
+const paidServiceOrderOut = (r: any) => ({
+  id: r.id, serviceId: r.service_id, serviceName: r.service_name, priceCents: Number(r.price_cents),
+  buyerName: r.buyer_name, email: r.email,
+  links: String(r.links || '').split('\n').map((v) => v.trim()).filter(Boolean),
+  files: Array.isArray(r.files) ? r.files : [],
+  notes: r.notes || '', status: r.status || 'New', createdAt: r.created_at,
 });
 
 const STATUSES = ['Pending', 'Reviewed', 'Shortlisted', 'Signed', 'Rejected'];
@@ -727,6 +759,8 @@ async function main() {
   const serviceOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
   const smartLinkOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
   const smartLinkClickLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false });
+  const paidOrderLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const paidUploadLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 40, standardHeaders: true, legacyHeaders: false });
 
   // Public artist onboarding form (#/join). Saves first, then tries a notice email through the
   // Demo Digest SMTP settings; missing mail settings never block the save.
@@ -1137,6 +1171,156 @@ async function main() {
       [id])).rows[0];
     if (!row) return res.status(404).json({ error: 'Request not found.' });
     res.json({ ok: true, order: smartLinkOrderOut(row) });
+  }));
+
+  // ---- Paid services (#/services/paid/<idea>). Public order form, staff order list. ----
+  // Buyer files: public raw upload with tight size and type limits. Bytes live in Postgres and the
+  // order only keeps the unguessable file id and name. Missing mail settings never block a save.
+  app.post('/api/paid-service-uploads', paidUploadLimiter, express.raw({ type: () => true, limit: '15mb' }), wrap(async (req, res) => {
+    const rawName = String(req.headers['x-file-name'] || '');
+    let fileName = '';
+    try { fileName = decodeURIComponent(rawName); } catch { fileName = rawName; }
+    fileName = fileName.split(/[\/]/).pop()!.replace(/[^\w.\- ()]/g, '_').slice(0, 120);
+    const ext = (fileName.split('.').pop() || '').toLowerCase();
+    if (!fileName || !PAID_FILE_EXTENSIONS.includes(ext))
+      return res.status(400).json({ error: 'Attach images, audio, video, PDF, ZIP, DOC, DOCX or TXT files only.' });
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buf || !buf.length) return res.status(400).json({ error: 'Choose a file to upload.' });
+    if (buf.length > PAID_FILE_MAX_BYTES) return res.status(413).json({ error: 'That file is too big. The limit is 15 MB per file.' });
+    const mimeByExt: Record<string, string> = {
+      png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
+      pdf: 'application/pdf', zip: 'application/zip', txt: 'text/plain',
+      doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'video/mp4', mov: 'video/quicktime',
+    };
+    const mime = mimeByExt[ext] || 'application/octet-stream';
+    const { rows } = await pool.query(
+      'INSERT INTO paid_service_uploads (filename, mime, size, data) VALUES ($1,$2,$3,$4) RETURNING id, filename, mime, size',
+      [fileName, mime, buf.length, buf]);
+    const r = rows[0];
+    res.status(201).json({ ok: true, file: { id: r.id, name: r.filename, mime: r.mime, size: Number(r.size), url: `/api/paid-service-files/${r.id}` } });
+  }));
+
+  // Public by unguessable id, download only, so staff can open buyer files from the order list.
+  app.get('/api/paid-service-files/:id', wrap(async (req, res) => {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'File not found.' });
+    const row = (await pool.query('SELECT filename, mime, data FROM paid_service_uploads WHERE id = $1', [req.params.id])).rows[0];
+    if (!row) return res.status(404).json({ error: 'File not found.' });
+    const name = String(row.filename || 'file').replace(/["\r\n\\]/g, '_');
+    res.setHeader('Content-Type', row.mime || 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+    res.send(row.data);
+  }));
+
+  // Public paid service order request (#/services/paid/<idea>). Price comes from PAID_SERVICES, never
+  // from the browser. Saves first, then tries the same notice email as the other order forms.
+  app.post('/api/paid-service-orders', paidOrderLimiter, wrap(async (req, res) => {
+    const b = req.body || {};
+    const serviceId = str(b.service, 60);
+    const buyerName = str(b.buyerName, 120);
+    const email = str(b.email, 200).toLowerCase();
+    const rawLinks = typeof b.links === 'string' ? b.links.slice(0, 3000) : '';
+    const notes = str(b.notes, 2000);
+    const service = PAID_SERVICES.find((item) => item.id === serviceId);
+    if (!buyerName) return res.status(400).json({ error: 'Enter your name.' });
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (!service) return res.status(400).json({ error: 'Choose a paid service.' });
+    if (!service.orderable) return res.status(400).json({ error: 'This service does not take orders yet. Contact the label first.' });
+    if (!notes) return res.status(400).json({ error: 'Tell us about your release and what you need.' });
+    const links = rawLinks.split(/\r?\n/).map((line: string) => line.trim()).filter(Boolean);
+    if (links.length > 10) return res.status(400).json({ error: 'Add up to 10 links.' });
+    if (links.some((link: string) => !isUrl(link))) {
+      return res.status(400).json({ error: 'Enter full links that start with https://. Put one link on each line.' });
+    }
+    const linksText = links.join('\n').slice(0, 1500);
+    if (b.files !== undefined && !Array.isArray(b.files)) return res.status(400).json({ error: 'Files must be a list.' });
+    const rawFiles = Array.isArray(b.files) ? b.files : [];
+    if (rawFiles.length > PAID_FILE_LIMIT) return res.status(400).json({ error: `Attach up to ${PAID_FILE_LIMIT} files.` });
+    const fileIds = rawFiles.map((f: any) => (typeof f === 'string' ? f : f && typeof f.id === 'string' ? f.id : '')).filter(Boolean);
+    if (fileIds.length !== rawFiles.length || fileIds.some((id: string) => !isUuid(id))) {
+      return res.status(400).json({ error: 'Upload your files again.' });
+    }
+    const filesOut: any[] = [];
+    if (fileIds.length) {
+      const found = (await pool.query(
+        'SELECT id, filename, mime, size FROM paid_service_uploads WHERE id = ANY($1::uuid[])', [fileIds])).rows;
+      for (const id of fileIds) {
+        const row = found.find((r: any) => r.id === id);
+        if (!row) return res.status(400).json({ error: 'Upload your files again.' });
+        filesOut.push({ id: row.id, name: row.filename, mime: row.mime, size: Number(row.size), url: `/api/paid-service-files/${row.id}` });
+      }
+    }
+    const priceCents = Math.round(service.priceUsd * 100);
+    const ins = await pool.query(
+      `INSERT INTO paid_service_orders
+         (service_id, service_name, price_cents, buyer_name, email, links, files, notes, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING id, created_at`,
+      [service.id, service.name, priceCents, buyerName, email, linksText, JSON.stringify(filesOut), notes, 'New']);
+
+    let emailed = false;
+    try {
+      const notifyTo = (process.env.JOIN_NOTIFY_TO || process.env.DIGEST_TO || '').trim();
+      if (notifyTo) {
+        const { sendMail, smtpConfig } = await import('./tools/demo-digest/smtp.mjs');
+        const cfg = smtpConfig({ ...process.env, DIGEST_TO: notifyTo });
+        if (cfg) {
+          const esc = (s: string) => s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+          const lines = [
+            'New paid service order from the site.',
+            '',
+            `Idea: ${service.name} ($${service.priceUsd}, ${service.priceNote})`,
+            `Price: $${(priceCents / 100).toFixed(2)}`,
+            `Buyer name: ${buyerName}`,
+            `Email: ${email}`,
+            '',
+            'Links:',
+            ...(links.length ? links : ['-']),
+            '',
+            'Files:',
+            ...(filesOut.length ? filesOut.map((f) => `${f.name} (${f.size} bytes) - ${f.url}`) : ['-']),
+            '',
+            'Notes:',
+            notes,
+            '',
+            `Order id: ${ins.rows[0].id}`,
+          ];
+          await sendMail({
+            config: cfg,
+            subject: `New paid service order: ${service.name} for ${buyerName}`,
+            text: lines.join('\n'),
+            html: '<pre style="font:14px/1.5 monospace;white-space:pre-wrap">' + esc(lines.join('\n')) + '</pre>',
+          });
+          emailed = true;
+        }
+      }
+    } catch (e: any) {
+      console.error('Paid service order notice email failed:', e?.message || e);
+    }
+
+    res.status(201).json({ ok: true, id: ins.rows[0].id, emailed, priceUsd: service.priceUsd });
+  }));
+
+  // Staff list of paid service orders, newest first. PATCH moves the order status.
+  app.get('/api/paid-service-orders', requireAuth, requireStaff, wrap(async (_req, res) => {
+    const rows = (await pool.query(
+      `SELECT id, service_id, service_name, price_cents, buyer_name, email, links, files, notes, status, created_at
+       FROM paid_service_orders ORDER BY created_at DESC LIMIT 200`)).rows;
+    res.json({ ok: true, orders: rows.map(paidServiceOrderOut) });
+  }));
+
+  app.patch('/api/paid-service-orders/:id', requireAuth, requireStaff, wrap(async (req, res) => {
+    const id = String(req.params.id || '');
+    if (!isUuid(id)) return res.status(404).json({ error: 'Order not found.' });
+    const status = String(req.body?.status || '');
+    if (!(PAID_ORDER_STATUSES as readonly string[]).includes(status)) return res.status(400).json({ error: 'Choose a valid status.' });
+    const row = (await pool.query(
+      `UPDATE paid_service_orders SET status = $2 WHERE id = $1
+       RETURNING id, service_id, service_name, price_cents, buyer_name, email, links, files, notes, status, created_at`,
+      [id, status])).rows[0];
+    if (!row) return res.status(404).json({ error: 'Order not found.' });
+    res.json({ ok: true, order: paidServiceOrderOut(row) });
   }));
 
   app.post('/api/auth/register', authLimiter, wrap(async (req, res) => {

@@ -1,5 +1,5 @@
 import {
-  Building2, Clapperboard, Globe2, LayoutGrid, Link2, Mail, Megaphone, Music, Package, Palette, Radio, Repeat2, Shield, Sparkles, Truck, Upload, UserPlus, Users, Video, Wrench,
+  Building2, Clapperboard, ClipboardList, Globe2, LayoutGrid, Link2, Mail, Megaphone, Music, Package, Palette, Radio, Repeat2, Shield, ShoppingBag, Sparkles, Truck, Upload, UserPlus, Users, Video, Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import { LABELS } from './labelsHub';
@@ -63,8 +63,8 @@ if (labelItems.length) labelItems[0] = { ...labelItems[0], divider: 'Distributio
    site build. No "coming soon" entries. */
 export const NAV_GROUPS: NavGroup[] = [
   {
-    id: 'releases',
-    label: 'Releases',
+    id: 'site',
+    label: 'Site',
     items: [
       { id: 'releases', label: 'Releases', hint: 'Latest drops and catalog', icon: Music, tab: 'releases' },
       { id: 'artists', label: 'Artists', hint: 'Roster and artist pages', icon: Users, tab: 'artists' },
@@ -85,19 +85,22 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: 'ops',
-    label: 'Label ops',
+    id: 'services',
+    label: 'Services',
     items: [
+      { id: 'paid-services', label: 'Paid services', hint: 'Small paid jobs from the label team', icon: ShoppingBag, tab: 'services/paid', activeKey: 'services/paid' },
+      { id: 'label-services', label: 'Label services', hint: 'Hands-on label work for artists', icon: Wrench, tab: 'services' },
+      { id: 'promo-bundles', label: 'Promo bundles', hint: 'Paid release promo packages', icon: Package, tab: 'promo' },
+      { id: 'cover-studio-premium', label: 'Cover Studio Premium', hint: 'Paid cover art packages', icon: Sparkles, tab: 'cover-premium' },
+      { id: 'smart-links-pro', label: 'Smart Links Pro', hint: 'Pro release link plans', icon: Link2, href: 'smart-links/pro/' },
       {
-        id: 'ops-desk', label: 'Label ops desk', hint: 'Releases, roster, distribution and team',
-        icon: Building2, tab: 'manage', activeKey: 'ops', staff: true,
+        id: 'services-smart-link-orders', label: 'Smart Links Pro requests', hint: 'Pro requests from the site',
+        icon: Link2, tab: 'smart-link-orders', staff: true, divider: 'Order requests',
       },
       {
-        id: 'ops-distribution', label: 'Distribution views', hint: 'Every label and the all-labels overview',
-        icon: Truck, tab: 'manage/all/distribution', activeKey: 'distribution', staff: true,
+        id: 'services-paid-orders', label: 'Paid service orders', hint: 'Buyer requests from Paid services',
+        icon: ClipboardList, tab: 'paid-orders', staff: true,
       },
-      { id: 'ops-admin', label: 'A&R desk', hint: 'Demo queue and review', icon: Shield, tab: 'admin', staff: true },
-      { id: 'ops-smart-links-pro', label: 'Smart Links Pro', hint: 'Pro requests from the site', icon: Link2, tab: 'smart-link-orders', staff: true },
     ],
   },
   {
@@ -108,34 +111,26 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: 'cyntrolvs', label: 'CyntrolVS', hint: 'Visualizer editor for Windows', icon: Clapperboard, href: 'cyntrolvs/' },
       { id: 'topo', label: 'Topo Video Generator', hint: 'Contour-map videos in the browser', icon: Video, href: 'topo-video-generator.html' },
       { id: 'cover-studio', label: 'Cover Studio', hint: 'Cover art creator', icon: Palette, href: 'cover-studio/' },
-      { id: 'cover-studio-premium', label: 'Cover Studio Premium', hint: 'Paid cover art packages', icon: Sparkles, tab: 'cover-premium' },
       { id: 'promo-loop', label: 'Promo Loop', hint: 'Vertical and square promo clips', icon: Repeat2, href: 'promo-loop.html' },
       { id: 'smart-links', label: 'Smart Links', hint: 'One link to every music platform', icon: Link2, href: 'smart-links/' },
-      { id: 'promo-bundles', label: 'Promo Bundles', hint: 'Paid release promo packages', icon: Package, tab: 'promo' },
-      { id: 'label-services', label: 'Label Services', hint: 'Hands-on label work for artists', icon: Wrench, tab: 'services' },
       { id: 'demo-digest', label: 'Demo Digest', hint: 'Monday demo summary', icon: Mail, href: 'demo-digest/' },
       {
-        id: 'tools-outnow', label: 'Out Now', hint: 'Daily release poster and captions',
-        icon: Megaphone, tab: 'outnow', staff: true, divider: 'Label desk',
+        id: 'tools-desk', label: 'Label ops desk', hint: 'Releases, roster, distribution and team',
+        icon: Building2, tab: 'manage', activeKey: 'ops', staff: true, divider: 'Label desk',
       },
-      {
-        id: 'tools-distribution', label: 'Distribution views', hint: 'Every label and the all-labels overview',
-        icon: Truck, tab: 'manage/all/distribution', activeKey: 'distribution', staff: true,
-      },
+      { id: 'tools-outnow', label: 'Out Now', hint: 'Daily release poster and captions', icon: Megaphone, tab: 'outnow', staff: true },
       { id: 'tools-admin', label: 'A&R desk', hint: 'Demo queue and review', icon: Shield, tab: 'admin', staff: true },
-      { id: 'tools-smart-links-pro', label: 'Smart Links Pro', hint: 'Pro requests from the site', icon: Link2, tab: 'smart-link-orders', staff: true },
       ...EXTERNAL_TOOLS,
     ],
   },
 ];
 
-/** Keys that mark the current page in the menus. A label distribution page marks its label
-    entry and every general distribution entry. */
 export const activeKeysFor = (tab: string, section = '', sub = ''): string[] => {
   if (tab === 'manage') {
     if (section !== 'distribution') return ['ops'];
     return sub && sub !== 'all' ? ['distribution', `distro:${sub}`] : ['distribution'];
   }
+  if (tab === 'services') return sub === 'paid' ? ['services/paid'] : ['services'];
   return [tab];
 };
 
