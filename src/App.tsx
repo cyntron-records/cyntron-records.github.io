@@ -48,6 +48,18 @@ export default function App() {
     warmApi();
   }, []);
 
+  // Standalone pages open the sign-in dialog through this one-time flag.
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('cyntron:openAuth') === '1') {
+        sessionStorage.removeItem('cyntron:openAuth');
+        setIsAuthModalOpen(true);
+      }
+    } catch {
+      // Storage can be blocked; keep the page usable.
+    }
+  }, []);
+
   useEffect(() => {
     if (!localStorage.getItem('cyntron_token')) return;
     api('/api/auth/me')

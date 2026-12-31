@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" style="--accent:#ff2d2d;--accent-rgb:255, 45, 45;--accent-ink:#ffffff;--accent-ink-soft:rgba(255,255,255,.82)">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -142,8 +142,11 @@ a{color:inherit}
 .form-status small{display:block;margin-top:6px;font-size:.82rem;color:var(--muted)}
 .pro-foot-link{color:var(--text);border-bottom:1px solid var(--line-strong)}
 @media (hover:hover){.pro-foot-link:hover{border-color:var(--accent);color:var(--accent)}}</style>
+
+  <link rel="stylesheet" href="../site-chrome.css">
+  <script src="../site-chrome.js" defer></script>
 </head>
-<body>
+<body data-cx-page="smart-links">
 <main class="shell" id="top">
   <header class="topbar">
     <a class="brand" href="./" aria-label="Softmap Smart Links home"><span class="brand__mark" aria-hidden="true">S</span>Softmap</a>
@@ -170,7 +173,7 @@ a{color:inherit}
       <span>2 releases</span>
     </div>
     <div class="cards">
-      <a class="card" href="./velvet-static/" style="--accent:#ff4fa3;--accent-rgb:255, 79, 163;--accent-ink:#ffffff;--accent-ink-soft:rgba(255,255,255,.82)" data-slug="velvet-static">
+      <a class="card" href="./velvet-static/" data-slug="velvet-static">
         <img class="card__art" src="artwork/velvet-static.svg" alt="" loading="lazy" decoding="async">
         <span class="card__body">
           <span class="card__title">Velvet Static</span>
@@ -179,7 +182,7 @@ a{color:inherit}
         </span>
         <span class="card__arrow" aria-hidden="true">→</span>
       </a>
-      <a class="card" href="./afterglow/" style="--accent:#ff2d2d;--accent-rgb:255, 45, 45;--accent-ink:#ffffff;--accent-ink-soft:rgba(255,255,255,.82)" data-slug="afterglow">
+      <a class="card" href="./afterglow/" data-slug="afterglow">
         <img class="card__art" src="artwork/afterglow.svg" alt="" loading="lazy" decoding="async">
         <span class="card__body">
           <span class="card__title">Afterglow</span>
