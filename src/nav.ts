@@ -67,6 +67,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Site',
     items: [
       { id: 'releases', label: 'Releases', hint: 'Latest drops and catalog', icon: Music, tab: 'releases' },
+      { id: 'distribution', label: 'Distribution', hint: 'Release plans and live catalogue', icon: Truck, tab: 'distribution' },
       { id: 'artists', label: 'Artists', hint: 'Roster and artist pages', icon: Users, tab: 'artists' },
       { id: 'submit', label: 'Demo Drop', hint: 'Send a demo and track it', icon: Upload, tab: 'submit' },
     ],

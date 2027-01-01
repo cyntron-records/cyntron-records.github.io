@@ -18,6 +18,8 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { LabelPlatformView } from './components/LabelPlatformView';
 import { OutNowPanel } from './components/OutNowPanel';
 import { SmartLinkOrdersView } from './components/SmartLinkOrdersView';
+import { DistributionView } from './components/DistributionView';
+import { ReleaseDetailView } from './components/ReleaseDetailView';
 import { SiteFx } from './components/SiteFx';
 import { api, warmApi } from './api';
 import { isStaff } from './roles';
@@ -25,8 +27,15 @@ import { ARTISTS, RELEASES } from './data';
 
 // Hash routing keeps every page linkable on GitHub Pages: #/artists, #/artists/d4ntrix, ...
 const parseHash = () => {
-  const parts = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  return { tab: parts[0] || 'home', sub: parts[1] || '', section: parts[2] || '' };
+  const raw = window.location.hash.replace(/^#\/?/, '');
+  const [path, queryString = ''] = raw.split('?');
+  const parts = path.split('/').filter(Boolean);
+  return {
+    tab: parts[0] || 'home',
+    sub: parts[1] || '',
+    section: parts[2] || '',
+    query: new URLSearchParams(queryString),
+  };
 };
 
 export default function App() {
@@ -94,7 +103,7 @@ export default function App() {
     setCurrentTab('home');
   };
 
-  const { tab, sub, section } = route;
+  const { tab, sub, section, query } = route;
 
   return (
     <div className="site-shell">
@@ -115,6 +124,8 @@ export default function App() {
         <div className="page" key={tab}>
           {tab === 'home' && <HomeView setCurrentTab={setCurrentTab} releases={RELEASES} artists={ARTISTS} />}
           {tab === 'releases' && <ReleasesView releases={RELEASES} />}
+          {tab === 'distribution' && <DistributionView />}
+          {tab === 'release' && <ReleaseDetailView slug={sub || query.get('slug') || ''} />}
           {tab === 'artists' && <ArtistsView artists={ARTISTS} selectedId={sub} />}
           {tab === 'soundlab' && <SoundLabView />}
           {tab === 'labels' && <LabelsHubView />}

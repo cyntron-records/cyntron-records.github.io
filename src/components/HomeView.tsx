@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Upload } from 'lucide-react';
 import { Artist, Release, LABEL, formatDate } from '../data';
 import { CoverArt, SpotifyPlayer } from './CoverArt';
+import { LiveReleases } from './LiveReleases';
 import { useReveal } from '../hooks/useReveal';
 
 interface HomeViewProps {
@@ -263,6 +264,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ setCurrentTab, releases, art
           </div>
         </div>
       </section>
+
+      <LiveReleases variant="home" limit={4} />
 
       <section className="section section--tint">
         <div className="wrap">
