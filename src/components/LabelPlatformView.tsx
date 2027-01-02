@@ -143,6 +143,8 @@ export const LabelPlatformView: React.FC<{ slug: string; section?: string }> = (
     } catch (e: any) {
       setNotice('');
       setError(e.message || 'Something went wrong.');
+      // Re-read distro so a stored send error (for example from Sailboat) shows on the release.
+      void loadDistro();
       return false;
     } finally {
       setBusy(false);

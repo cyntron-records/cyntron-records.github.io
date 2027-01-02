@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, Building2, ChevronRight, Disc3, Layers, Link2, Pencil, Plus, Send, Settings2, Trash2, Truck,
+  AlertCircle, ArrowUpRight, Building2, CheckCircle2, ChevronRight, Disc3, Layers, Link2, Pencil, Plus, RotateCw, Send, Settings2, Trash2, Truck,
 } from 'lucide-react';
 import { api, fileUrl } from '../api';
 import {
@@ -147,8 +147,14 @@ export const DistroLabelPage: React.FC<LabelPageProps> = ({ label, state, provid
   };
 
   const createRelease = async (payload: DistroPayload) => {
-    const saved = await run(() => api('/api/distro/releases', { method: 'POST', body: payload }), 'Release added to distribution.');
-    if (saved) setCreateOpen(false);
+    const createdRef: { current: DistroRelease | null } = { current: null };
+    const saved = await run(async () => {
+      createdRef.current = await api<DistroRelease>('/api/distro/releases', { method: 'POST', body: payload });
+    }, 'Release added to distribution.');
+    if (saved) {
+      setCreateOpen(false);
+      if (createdRef.current?.id) setSelectedId(createdRef.current.id);
+    }
   };
   const saveEdit = async (id: string, payload: DistroPayload) => {
     const saved = await run(() => api(`/api/distro/releases/${id}`, { method: 'PATCH', body: payload }), 'Distro release updated.');
@@ -250,7 +256,13 @@ export const DistroLabelPage: React.FC<LabelPageProps> = ({ label, state, provid
                 >
                   {providerList.map((provider) => (
                     <option key={provider.id} value={provider.id}>
-                      {provider.name}{provider.implemented ? '' : ' (not connected yet)'}
+                      {provider.name}{
+                        !provider.implemented
+                          ? ' (not connected yet)'
+                          : provider.id === 'sailboat' && provider.configured === false
+                            ? ' (not configured)'
+                            : ''
+                      }
                     </option>
                   ))}
                 </select>
@@ -410,6 +422,12 @@ export const DistroLabelPage: React.FC<LabelPageProps> = ({ label, state, provid
                         <span className="dlp-row__title">{row.title}</span>
                         <span className="dlp-row__meta">{meta}</span>
                       </span>
+                      {distributorId === 'sailboat' && (row.externalId || row.externalUrl) && !row.externalError && (
+                        <span className="dlp-sent-chip">Sent to Sailboat</span>
+                      )}
+                      {distributorId === 'sailboat' && row.externalError && (
+                        <span className="dlp-sent-chip dlp-sent-chip--err">Sailboat send failed</span>
+                      )}
                       <span className={statusClass(row.status)}>{row.status}</span>
                       <ChevronRight className="dlp-row__arrow" aria-hidden="true" />
                     </button>
@@ -472,7 +490,7 @@ export const DistroLabelPage: React.FC<LabelPageProps> = ({ label, state, provid
                     >
                       <Send aria-hidden="true" /> Send to {distributorName}
                     </button>
-                    {selected.externalUrl && /^https?:\/\//i.test(selected.externalUrl) && (
+                    {selected.externalUrl && /^https?:\/\//i.test(selected.externalUrl) && !(distributorId === 'sailboat' && selected.externalError) && (
                       <a className="btn btn--ghost btn--sm" href={selected.externalUrl} target="_blank" rel="noopener noreferrer">
                         <Link2 aria-hidden="true" /> Open in {distributorName}
                       </a>
@@ -494,8 +512,45 @@ export const DistroLabelPage: React.FC<LabelPageProps> = ({ label, state, provid
                 {!connected && (
                   <p className="dlp-inline-note">
                     <AlertCircle aria-hidden="true" />
-                    <span>{distributorName} is not connected for this label yet. Sending stays off until it is connected.</span>
+                    <span>
+                      {distributorId === 'sailboat'
+                        ? (state?.note || 'Sailboat is not configured yet. Set SAILBOAT_API_URL and SAILBOAT_INGEST_KEY on the Cyntron Render service. Nothing is sent until both are set.')
+                        : `${distributorName} is not connected for this label yet. Sending stays off until it is connected.`}
+                    </span>
                   </p>
+                )}
+                {distributorId === 'sailboat' && selected.externalError && (
+                  <div className="dlp-inline-note dlp-inline-note--err" role="alert">
+                    <AlertCircle aria-hidden="true" />
+                    <div className="dlp-inline-note__body">
+                      <span>Could not send to Sailboat. {selected.externalError}</span>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          onClick={() => push(selected)}
+                          disabled={busy || !connected}
+                        >
+                          <RotateCw aria-hidden="true" /> Retry
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {distributorId === 'sailboat' && !selected.externalError && (selected.externalId || selected.externalUrl) && (
+                  <div className="dlp-inline-note dlp-inline-note--ok" role="status">
+                    <CheckCircle2 aria-hidden="true" />
+                    <div className="dlp-inline-note__body">
+                      <span>Sent to Sailboat. It is a draft in the Sailboat account.</span>
+                      <a
+                        href={selected.externalUrl || 'https://sailboat.us.ci/dashboard/releases/'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open Sailboat releases <ArrowUpRight aria-hidden="true" />
+                      </a>
+                    </div>
+                  </div>
                 )}
               </div>
               <dl className="dlp-facts">

@@ -10,7 +10,7 @@
 // the real calls in `vastAdapter.push` when Softmap has the details from Vast
 // or Labelcaster.
 
-export type DistributorId = 'labelcaster' | 'vast';
+export type DistributorId = 'labelcaster' | 'vast' | 'sailboat';
 export type DistributorField = 'baseUrl' | 'apiKey' | 'accountId' | 'releasesPath';
 
 export type DistributorDefinition = {
@@ -78,11 +78,20 @@ export const DISTRIBUTORS: DistributorDefinition[] = [
     releasesPath: '',
     note: 'Vast is not connected yet. Vast publishes no public API. Ask Vast or Labelcaster for the API docs, an API key (token) and the Vast account ID. Save them here so the Vast calls can be added behind this adapter.',
   },
+  {
+    id: 'sailboat',
+    name: 'Sailboat',
+    implemented: true,
+    fields: [],
+    releasesPath: '',
+    note: 'Sailboat is connected from the Cyntron server environment. Releases for this label send automatically when you save them, as drafts in the Sailboat account.',
+  },
 ];
 
 const ENV_KEYS: Record<DistributorId, { baseUrl: string; apiKey: string; accountId: string }> = {
   labelcaster: { baseUrl: 'LABELCASTER_API_URL', apiKey: 'LABELCASTER_API_KEY', accountId: '' },
   vast: { baseUrl: 'VAST_API_URL', apiKey: 'VAST_API_KEY', accountId: 'VAST_ACCOUNT_ID' },
+  sailboat: { baseUrl: 'SAILBOAT_API_URL', apiKey: 'SAILBOAT_INGEST_KEY', accountId: '' },
 };
 
 export const distributorById = (value: unknown): DistributorDefinition | undefined => {
@@ -109,6 +118,21 @@ export function resolveDistributor(
   const def = distributorById(settings?.distributor) || DISTRIBUTORS[0];
   const row = settings || {};
   const keys = ENV_KEYS[def.id];
+
+  // Sailboat reads its URL and key from the server environment only. There are no per-label fields.
+  if (def.id === 'sailboat') {
+    const baseUrl = envValue(env, keys.baseUrl);
+    const apiKey = clean(env[keys.apiKey]);
+    const connected = def.implemented && Boolean(baseUrl && apiKey);
+    return {
+      distributor: def.id, name: def.name, implemented: def.implemented, fields: def.fields,
+      connected, state: connected ? 'connected' : 'not_connected', source: connected ? 'env' : '',
+      baseUrl, apiKey, accountId: '', releasesPath: '',
+      note: connected
+        ? 'Connected with the Sailboat connection from the Render environment. Releases for this label send automatically when you save them.'
+        : 'Sailboat is not configured yet. Set SAILBOAT_API_URL and SAILBOAT_INGEST_KEY on the Cyntron Render service. Nothing is sent until both are set.',
+    };
+  }
 
   if (def.id === 'vast') {
     const own = Boolean(clean(row.base_url) || clean(row.api_key) || clean(row.account_id));
@@ -217,9 +241,47 @@ const vastAdapter: DistributorAdapter = {
   },
 };
 
+const SAILBOAT_DASHBOARD_URL = 'https://sailboat.us.ci/dashboard/releases/';
+
+const sailboatAdapter: DistributorAdapter = {
+  definition: DISTRIBUTORS[2],
+  async push(conn, payload, opts = {}) {
+    const base = conn.baseUrl.replace(/\/+$/, '');
+    const url = /\/api\/ingest\/releases$/i.test(base)
+      ? base
+      : /\/api\/ingest$/i.test(base)
+        ? base + '/releases'
+        : base + '/api/ingest/releases';
+    const doFetch = opts.fetchImpl || fetch;
+    let response: globalThis.Response;
+    try {
+      response = await doFetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': conn.apiKey },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
+      });
+    } catch (e: any) {
+      throw new DistributorError(502, 'Could not reach Sailboat: ' + (e?.message || 'network error'));
+    }
+    const body: any = await response.json().catch(() => ({}));
+    if (response.status !== 200 && response.status !== 201) {
+      const detail = typeof body?.error === 'string'
+        ? body.error
+        : body?.error?.message || body?.message || body?.detail || '';
+      throw new DistributorError(502, 'Sailboat refused the release (' + response.status + '): ' + (detail || 'no details'));
+    }
+    if (body?.id === undefined || body?.id === null || String(body.id).trim() === '') {
+      throw new DistributorError(502, 'Sailboat accepted the release but returned no id.');
+    }
+    return { externalId: String(body.id), externalUrl: SAILBOAT_DASHBOARD_URL };
+  },
+};
+
 const ADAPTERS: Record<DistributorId, DistributorAdapter> = {
   labelcaster: labelcasterAdapter,
   vast: vastAdapter,
+  sailboat: sailboatAdapter,
 };
 
 export const adapterFor = (id: string): DistributorAdapter => ADAPTERS[(distributorById(id) || DISTRIBUTORS[0]).id];
@@ -230,6 +292,13 @@ export async function pushDistributorRelease(
   opts: PushOptions = {},
 ): Promise<DistributorPushResult> {
   if (!conn.implemented) throw new DistributorError(400, conn.note || conn.name + ' is not connected yet.');
-  if (!conn.connected) throw new DistributorError(400, conn.name + ' is not connected for this label yet. Add its connection settings first.');
+  if (!conn.connected) {
+    throw new DistributorError(
+      400,
+      conn.distributor === 'sailboat'
+        ? conn.note
+        : conn.name + ' is not connected for this label yet. Add its connection settings first.',
+    );
+  }
   return ADAPTERS[conn.distributor].push(conn, payload, opts);
 }

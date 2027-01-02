@@ -13,7 +13,7 @@ export type DistroTrack = {
 };
 export type DistroRelease = {
   id: string; labelId: string; title: string; artistName: string; releaseDate: string;
-  isrc: string; collab: boolean; collabLabel: string; status: string; externalId: string; externalUrl: string; notes: string;
+  isrc: string; collab: boolean; collabLabel: string; status: string; externalId: string; externalUrl: string; externalError?: string; notes: string;
   explicit: boolean; previewStart: number | null;
   releaseType: string; titleVersion: string; featuredArtists: string; genre: string; genreSecondary: string;
   metadataLanguage: string; audioLanguage: string; tags: string; originalReleaseDate: string; preOrderDate: string;
@@ -23,7 +23,7 @@ export type DistroRelease = {
   artworkName: string; audioName: string; assetsName: string; updatedAt: string;
 };
 export type DistroProvider = {
-  id: string; name: string; implemented: boolean; fields: string[]; note: string;
+  id: string; name: string; implemented: boolean; fields: string[]; note: string; configured?: boolean;
 };
 export type DistroLabelState = {
   labelId: string; labelSlug: string; distributor: string; distributorName: string; implemented: boolean;

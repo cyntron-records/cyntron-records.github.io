@@ -157,6 +157,7 @@ async function migrate() {
       status text NOT NULL DEFAULT 'Draft' CHECK (status IN ('Draft','Ready','Submitted','Live','Rejected')),
       external_id text NOT NULL DEFAULT '',
       external_url text NOT NULL DEFAULT '',
+      external_error text NOT NULL DEFAULT '',
       notes text NOT NULL DEFAULT '',
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now()
@@ -194,6 +195,7 @@ async function migrate() {
     ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS artwork_name text NOT NULL DEFAULT '';
     ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS audio_name text NOT NULL DEFAULT '';
     ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS assets_name text NOT NULL DEFAULT '';
+    ALTER TABLE distro_releases ADD COLUMN IF NOT EXISTS external_error text NOT NULL DEFAULT '';
     CREATE TABLE IF NOT EXISTS distro_uploads (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       kind text NOT NULL DEFAULT 'assets',
@@ -1846,6 +1848,7 @@ async function main() {
       id: d.id, labelId: d.label_id, title: d.title, artistName: d.artist_name, releaseDate: d.release_date,
       isrc: d.isrc, collab: Boolean(d.collab), collabLabel: d.collab_label, explicit: Boolean(d.explicit),
       previewStart: d.preview_start ?? null, status: d.status, externalId: d.external_id, externalUrl: d.external_url,
+      externalError: d.external_error || '',
       notes: d.notes, updatedAt: d.updated_at,
       tracks: Array.isArray(d.tracks) ? d.tracks : [],
       artworkName: d.artwork_name || '', audioName: d.audio_name || '', assetsName: d.assets_name || '',
@@ -1925,11 +1928,12 @@ async function main() {
     const byLabel = new Map<string, any>(rows.map((r: any) => [r.label_id, r]));
     return labels.map((label: any) => {
       const conn = resolveDistributor(byLabel.get(label.id), shared, process.env);
+      const sailboat = conn.distributor === 'sailboat';
       return {
         labelId: label.id, labelSlug: label.slug,
         distributor: conn.distributor, distributorName: conn.name, implemented: conn.implemented,
         connected: conn.connected, state: conn.state, note: conn.note, source: conn.source,
-        baseUrl: conn.baseUrl, keyHint: conn.apiKey ? '•••• ' + conn.apiKey.slice(-4) : '',
+        baseUrl: sailboat ? '' : conn.baseUrl, keyHint: sailboat || !conn.apiKey ? '' : '•••• ' + conn.apiKey.slice(-4),
         accountId: canAdmin(auth, label.id) ? conn.accountId : '',
         releasesPath: conn.releasesPath, canConfigure: canAdmin(auth, label.id),
       };
@@ -1946,7 +1950,13 @@ async function main() {
         ? await pool.query("SELECT * FROM distro_releases WHERE label_id = ANY($1::uuid[]) ORDER BY (release_date = ''), release_date DESC, created_at DESC", [ids])
         : { rows: [] as any[] };
     return {
-      providers: DISTRIBUTORS.map((d) => ({ id: d.id, name: d.name, implemented: d.implemented, fields: d.fields, note: d.note })),
+      providers: DISTRIBUTORS.map((d) => {
+        if (d.id === 'sailboat') {
+          const conn = resolveDistributor({ distributor: 'sailboat' }, sharedRow, process.env);
+          return { id: d.id, name: d.name, implemented: d.implemented, fields: d.fields, configured: conn.connected, note: conn.note };
+        }
+        return { id: d.id, name: d.name, implemented: d.implemented, fields: d.fields, note: d.note };
+      }),
       labels: await distroLabelStates(auth, sharedRow),
       shared: {
         connected: sharedConn.connected, source: sharedConn.source, baseUrl: sharedConn.baseUrl,
@@ -2090,6 +2100,50 @@ async function main() {
     (process.env.PUBLIC_API_URL || '').trim().replace(/\/+$/, '') || `${req.protocol}://${req.get('host')}`;
   const absolute = (base: string, u: string) => (!u ? '' : /^https?:\/\//i.test(u) ? u : base + (u.startsWith('/') ? u : '/' + u));
 
+  // ---- Sailboat ingest: a saved release lands as a draft in Softmap's Sailboat account ----
+  // externalId is the Cyntron release id, so a retry updates the same draft and never duplicates it.
+  const SAILBOAT_DASHBOARD_URL = 'https://sailboat.us.ci/dashboard/releases/';
+  const sailboatPayload = (cur: any, label: any, base: string) => {
+    const trackRows = Array.isArray(cur.tracks) ? cur.tracks : [];
+    const audioSource = cur.audio_url || trackRows.map((t: any) => t?.audioUrl || '').find(Boolean) || '';
+    const tracks = trackRows.length
+      ? trackRows.map((t: any) => ({ title: str(t?.title, 140) || cur.title }))
+      : [{ title: cur.title }];
+    return {
+      externalId: cur.id,
+      title: cur.title,
+      artist: cur.artist_name || trackRows.map((t: any) => t?.artists || '').find(Boolean) || '',
+      label: cur.collab && cur.collab_label ? cur.collab_label : label?.name || '',
+      genre: cur.genre || '',
+      releaseDate: day(cur.release_date) || null,
+      tracks,
+      coverUrl: cur.artwork_url ? absolute(base, cur.artwork_url) : '',
+      audioUrl: audioSource ? absolute(base, audioSource) : '',
+      notes: cur.notes || '',
+    };
+  };
+  // Send a release when its label uses Sailboat. Other distributors keep their own flow.
+  // When Sailboat is not configured, nothing is sent and the release is saved unchanged.
+  const autoSendToSailboat = async (row: any, req: AuthedRequest): Promise<any> => {
+    const conn = resolveDistributor(await distroLabelRow(row.label_id), await sharedDistroRow(), process.env);
+    if (conn.distributor !== 'sailboat' || !conn.connected) return row;
+    const label = (await pool.query('SELECT * FROM labels WHERE id = $1', [row.label_id])).rows[0];
+    const payload = sailboatPayload(row, label, publicBase(req));
+    try {
+      const sent = await pushDistributorRelease(conn, payload);
+      const { rows } = await pool.query(
+        `UPDATE distro_releases SET external_id = $2, external_url = $3, external_error = '', updated_at = now()
+         WHERE id = $1 RETURNING *`, [row.id, sent.externalId, sent.externalUrl || SAILBOAT_DASHBOARD_URL]);
+      return rows[0];
+    } catch (e: any) {
+      const message = (e instanceof DistributorError ? e.message : e?.message) || 'Could not send the release to Sailboat.';
+      const { rows } = await pool.query(
+        'UPDATE distro_releases SET external_error = $2, updated_at = now() WHERE id = $1 RETURNING *',
+        [row.id, String(message).slice(0, 1000)]);
+      return rows[0];
+    }
+  };
+
   app.post('/api/distro/releases', requireAuth, wrap(async (req, res) => {
     const auth = req.auth!;
     const b = req.body || {};
@@ -2113,7 +2167,8 @@ async function main() {
     const vals = [b.labelId, title, str(b.artistName, 160), day(b.releaseDate), str(b.isrc, 20), status, str(b.notes, 1000), collab, collabLabel, Boolean(b.explicit), preview ?? null, JSON.stringify(tracksRes.tracks), str(b.artworkName, 160), str(b.audioName, 160), str(b.assetsName, 160), ...Object.values(extra.values)];
     const { rows } = await pool.query(
       `INSERT INTO distro_releases (${cols.join(', ')}) VALUES (${cols.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING *`, vals);
-    res.json(distroOut(rows[0]));
+    const saved = await autoSendToSailboat(rows[0], req);
+    res.json(distroOut(saved));
   }));
 
   app.patch('/api/distro/releases/:id', requireAuth, wrap(async (req, res) => {
@@ -2161,7 +2216,8 @@ async function main() {
     const { rows } = await pool.query(
       `UPDATE distro_releases SET ${keys.map((key, i) => `${key} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`,
       [cur.id, ...keys.map((key) => sets[key])]);
-    res.json(distroOut(rows[0]));
+    const saved = await autoSendToSailboat(rows[0], req);
+    res.json(distroOut(saved));
   }));
 
   app.delete('/api/distro/releases/:id', requireAuth, wrap(async (req, res) => {
@@ -2202,6 +2258,21 @@ async function main() {
       trackCount: trackRows.length,
       tracks: trackRows.map((t: any) => ({ ...t, audioUrl: absolute(base, t?.audioUrl || '') })),
     };
+    // Sailboat has its own body contract. Sending again reuses externalId, so it updates the same draft.
+    if (conn.distributor === 'sailboat') {
+      try {
+        const sent = await pushDistributorRelease(conn, sailboatPayload(cur, label, base));
+        const { rows } = await pool.query(
+          `UPDATE distro_releases SET status = 'Submitted', external_id = $2, external_url = $3, external_error = '', updated_at = now()
+           WHERE id = $1 RETURNING *`, [cur.id, sent.externalId, sent.externalUrl || SAILBOAT_DASHBOARD_URL]);
+        return res.json(distroOut(rows[0]));
+      } catch (e: any) {
+        const message = (e instanceof DistributorError ? e.message : e?.message) || 'Could not send the release to Sailboat.';
+        await pool.query('UPDATE distro_releases SET external_error = $2, updated_at = now() WHERE id = $1', [cur.id, String(message).slice(0, 1000)]);
+        const status = e instanceof DistributorError ? e.status : 502;
+        return res.status(status).json({ error: message });
+      }
+    }
     try {
       const sent = await pushDistributorRelease(conn, payload);
       const { rows } = await pool.query(

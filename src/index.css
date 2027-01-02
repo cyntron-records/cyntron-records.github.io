@@ -2906,6 +2906,25 @@ select.input { padding-right: 2.1rem; cursor: pointer; }
   line-height: 1.5;
 }
 .dlp-inline-note svg { width: 15px; height: 15px; flex: none; margin-top: 2px; }
+.dlp-inline-note--ok { background: var(--ok-soft); color: var(--ok-ink); }
+.dlp-inline-note--err { background: var(--accent-soft); color: var(--accent-ink); }
+.dlp-inline-note__body { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; }
+.dlp-inline-note__body a { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.dlp-inline-note__body a svg { width: 13px; height: 13px; margin-top: 0; }
+.dlp-inline-note__body .btn { min-height: 32px; padding: .4rem .7rem; border-color: color-mix(in srgb, currentColor 35%, transparent); background: transparent; color: inherit; }
+.dlp-inline-note__body .btn:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.dlp-sent-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: .28rem .6rem;
+  border-radius: var(--pill);
+  background: var(--ok-soft);
+  color: var(--ok-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.dlp-sent-chip--err { background: var(--accent-soft); color: var(--accent-ink); }
 
 /* create / edit form card */
 
